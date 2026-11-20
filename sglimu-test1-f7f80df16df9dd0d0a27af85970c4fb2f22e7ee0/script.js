@@ -1636,7 +1636,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const middle = middles[midKey];
                         
                         // 기존 페이지 매핑 로직 (ID 기반)
-                        // [수정] 카테고리 링크 결정 로직 고도화
                         let link = '#';
                         const lowerKey = midKey.toLowerCase();
                         
@@ -1659,14 +1658,37 @@ document.addEventListener('DOMContentLoaded', async () => {
                             link = `category.html?id=${midKey}`; 
                         }
                         
-                        middlesHtml += `<li><a href="${link}">${middle.label}</a></li>`;
+                        // [메가 메뉴] 소분류 렌더링
+                        const rawSubs = middle.subs || [];
+                        const sortedSubs = [...rawSubs].sort((a, b) => (a.order || 0) - (b.order || 0));
+                        
+                        let subsHtml = '';
+                        if (sortedSubs.length > 0) {
+                            subsHtml = `<ul class="mega-sub-list">` + sortedSubs.map(s => {
+                                const sep = link.includes('?') ? '&' : '?';
+                                const subLink = `${link}${sep}sub=${encodeURIComponent(s.id)}`;
+                                return `<li><a href="${subLink}" class="mega-sub-link">${s.label}</a></li>`;
+                            }).join('') + `</ul>`;
+                        }
+
+                        middlesHtml += `
+                            <div class="mega-col">
+                                <a href="${link}" class="mega-col-title">
+                                    <span>${middle.label}</span>
+                                    <i class="fa-solid fa-angle-right"></i>
+                                </a>
+                                ${subsHtml}
+                            </div>
+                        `;
                     }
 
                     li.innerHTML = `
-                        <a href="javascript:void(0);">${major.label}</a>
-                        <ul class="submenu">
-                            ${middlesHtml}
-                        </ul>
+                        <a href="category.html?id=${mKey}">${major.label}</a>
+                        <div class="submenu mega-dropdown">
+                            <div class="mega-dropdown-inner">
+                                ${middlesHtml}
+                            </div>
+                        </div>
                     `;
                 } else {
                     // 하위 메뉴가 없는 경우 실제 카테고리 링크로 이동
@@ -1675,7 +1697,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 gnbUl.appendChild(li);
             }
             
-            // GNB 메뉴 직접 클릭 시 저장된 카테고리 탭 초기화
+            // GNB 메뉴 직접 클릭 시 서브탭 및 세션스토리지 동기화
             gnbUl.addEventListener('click', (e) => {
                 const link = e.target.closest('a');
                 if (link && link.getAttribute('href') && link.getAttribute('href') !== '#') {
@@ -1684,7 +1706,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (match) {
                         const targetId = match[1] || match[2];
                         if (targetId) {
-                            sessionStorage.removeItem('activeSubTab_' + targetId);
+                            const subMatch = href.match(/sub=([^&]+)/);
+                            if (subMatch && subMatch[1]) {
+                                sessionStorage.setItem('activeSubTab_' + targetId, decodeURIComponent(subMatch[1]));
+                            } else {
+                                sessionStorage.removeItem('activeSubTab_' + targetId);
+                            }
                         }
                     }
                 }
