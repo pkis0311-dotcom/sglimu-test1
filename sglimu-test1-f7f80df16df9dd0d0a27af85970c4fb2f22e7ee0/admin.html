@@ -99,6 +99,9 @@
                 </div>
             </div>
             <div class="table-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.86rem; color:#5a6a7e;">
+                    <span><i class="fa-solid fa-circle-info" style="color:#3498db;"></i> 주문 행(라인)을 클릭하면 <strong>주문자 상세 정보(주소, 연락처, 발주 품목 및 수량 등)</strong>를 확인할 수 있습니다.</span>
+                </div>
                 <table>
                     <thead>
                         <tr>
@@ -136,6 +139,9 @@
                 </div>
             </div>
             <div class="table-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.86rem; color:#5a6a7e;">
+                    <span><i class="fa-solid fa-circle-info" style="color:#3498db;"></i> 주문 행(라인)을 클릭하면 <strong>주문자 상세 정보(주소, 연락처, 발주 품목 및 수량 등)</strong>를 확인할 수 있습니다.</span>
+                </div>
                 <table>
                     <thead>
                         <tr>
@@ -316,6 +322,9 @@
                 </div>
             </div>
             <div class="table-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.86rem; color:#5a6a7e;">
+                    <span><i class="fa-solid fa-circle-info" style="color:#3498db;"></i> 주문 행(라인)을 클릭하면 <strong>주문자 상세 정보(주소, 연락처, 발주 품목 및 수량 등)</strong>를 확인할 수 있습니다.</span>
+                </div>
                 <table>
                     <thead>
                         <tr>
@@ -354,6 +363,9 @@
                 </div>
             </div>
             <div class="table-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.86rem; color:#5a6a7e;">
+                    <span><i class="fa-solid fa-circle-info" style="color:#3498db;"></i> 주문 행(라인)을 클릭하면 <strong>주문자 상세 정보(주소, 연락처, 발주 품목 및 수량 등)</strong>를 확인할 수 있습니다.</span>
+                </div>
                 <table>
                     <thead>
                         <tr>
@@ -382,6 +394,9 @@
                 <h1 class="page-title">고객 견적 / 상담 내역</h1>
             </div>
             <div class="table-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.86rem; color:#5a6a7e;">
+                    <span><i class="fa-solid fa-circle-info" style="color:#3498db;"></i> 주문 행(라인)을 클릭하면 <strong>주문자 상세 정보(주소, 연락처, 발주 품목 및 수량 등)</strong>를 확인할 수 있습니다.</span>
+                </div>
                 <table>
                     <thead>
                         <tr>
@@ -1686,6 +1701,214 @@
             <div class="modal-footer">
                 <button type="button" class="btn-secondary" id="cancelAdminQnaModalBtn">취소</button>
                 <button type="button" class="btn-primary" id="saveAdminQnaBtn" style="background-color:#3498db; border-color:#2980b9;">Q&A 저장</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 홈페이지 주문 상세 정보 팝업(모달) -->
+    <div id="homepageOrderDetailModal" class="modal-overlay" style="z-index: 1060;">
+        <div class="modal-box hod-modal-box" style="max-width: 860px;">
+            <div class="modal-header hod-modal-header">
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <h3 style="margin:0; display:flex; align-items:center; gap:8px; color:#1e293b;">
+                        <i class="fa-solid fa-file-invoice" style="color:#3498db;"></i>
+                        <span>주문 상세 정보</span>
+                    </h3>
+                    <span id="hodOrderNumber" style="font-family:monospace; font-size:0.95rem; font-weight:700; background:#f1f5f9; color:#334155; padding:4px 10px; border-radius:6px;">#N/A</span>
+                    <span id="hodOrderTypeBadge" class="hod-pill" style="background:#e0f2fe; color:#0369a1;">홈페이지 주문</span>
+                    <span id="hodStatusBadge" class="hod-pill">결제대기</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:12px;">
+                    <span id="hodCreatedAt" style="font-size:0.85rem; color:#64748b;">-</span>
+                    <button class="close-modal hod-no-print" id="closeHomepageOrderDetailBtn" title="닫기">&times;</button>
+                </div>
+            </div>
+
+            <div class="modal-body hod-modal-body" style="background:#f8fafc; padding:22px 26px;">
+                <!-- 상단 2단 그리드: 주문자/배송지 정보 & 결제/배송 관리 -->
+                <div class="hod-grid">
+                    <!-- 카드 1: 주문자 및 배송지 정보 -->
+                    <div class="hod-card">
+                        <div class="hod-card-title">
+                            <span><i class="fa-solid fa-user-check" style="color:#3498db;"></i> 주문자 및 배송지 정보</span>
+                            <button type="button" id="hodCopyAddressBtn" class="hod-mini-btn hod-no-print" title="배송지 주소 복사">
+                                <i class="fa-regular fa-copy"></i> 주소 복사
+                            </button>
+                        </div>
+                        <div class="hod-info-list">
+                            <div class="hod-info-row">
+                                <span class="hod-label">주문자명</span>
+                                <span class="hod-value" id="hodCustomerName" style="font-weight:700; font-size:1rem;">-</span>
+                            </div>
+                            <div class="hod-info-row" id="hodOrgRow">
+                                <span class="hod-label">소속 기관/학교</span>
+                                <span class="hod-value" id="hodOrg">-</span>
+                            </div>
+                            <div class="hod-info-row">
+                                <span class="hod-label">전화번호</span>
+                                <span class="hod-value">
+                                    <a id="hodCustomerPhoneLink" href="#" style="color:#0f172a; font-weight:600; text-decoration:none;">-</a>
+                                    <button type="button" id="hodCopyPhoneBtn" class="hod-icon-btn hod-no-print" title="전화번호 복사"><i class="fa-regular fa-copy"></i></button>
+                                </span>
+                            </div>
+                            <div class="hod-info-row" id="hodEmailRow">
+                                <span class="hod-label">이메일</span>
+                                <span class="hod-value" id="hodEmail">-</span>
+                            </div>
+                            <div class="hod-info-row" id="hodMemberRow" style="display:none;">
+                                <span class="hod-label">회원 / 사업자</span>
+                                <span class="hod-value" id="hodMemberInfo">-</span>
+                            </div>
+                            <div class="hod-info-row">
+                                <span class="hod-label">수령인 (받는 분)</span>
+                                <span class="hod-value" id="hodRecipientSummary">
+                                    <span style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:4px; font-size:0.8rem; font-weight:600;">주문자 동일</span>
+                                </span>
+                            </div>
+                            <div id="hodRecipientDiffBox" style="display:none; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:9px 11px;">
+                                <div style="display:flex; justify-content:space-between; font-size:0.86rem; margin-bottom:4px;">
+                                    <span style="color:#0369a1; font-weight:600;">수령인명</span>
+                                    <strong id="hodRecipientName" style="color:#0c4a6e;">-</strong>
+                                </div>
+                                <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.86rem;">
+                                    <span style="color:#0369a1; font-weight:600;">수령인 연락처</span>
+                                    <span>
+                                        <a id="hodRecipientPhoneLink" href="#" style="color:#0c4a6e; font-weight:700; text-decoration:none;">-</a>
+                                        <button type="button" id="hodCopyRecipientPhoneBtn" class="hod-icon-btn hod-no-print" title="수령인 연락처 복사"><i class="fa-regular fa-copy"></i></button>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="hod-info-row hod-info-row-block">
+                                <span class="hod-label">배송지 주소</span>
+                                <div class="hod-address-box" id="hodAddress">-</div>
+                            </div>
+                            <div class="hod-info-row hod-info-row-block" id="hodCustomerMemoRow" style="display:none;">
+                                <span class="hod-label">배송 요청사항</span>
+                                <div class="hod-memo-box" id="hodCustomerMemo">-</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 카드 2: 결제 정보 및 배송 처리 -->
+                    <div class="hod-card">
+                        <div class="hod-card-title">
+                            <span><i class="fa-solid fa-credit-card" style="color:#10b981;"></i> 결제 및 배송 관리</span>
+                            <button type="button" id="hodReceiptBtn" class="hod-mini-btn hod-no-print" style="display:none; background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;">
+                                <i class="fa-solid fa-receipt"></i> 영수증/전표
+                            </button>
+                        </div>
+                        <div class="hod-info-list">
+                            <div class="hod-info-row">
+                                <span class="hod-label">결제 수단</span>
+                                <span class="hod-value" id="hodPayMethod">-</span>
+                            </div>
+                            <div class="hod-info-row" id="hodTidRow" style="display:none;">
+                                <span class="hod-label">PG 거래번호(TID)</span>
+                                <span class="hod-value" id="hodTid" style="font-family:monospace; font-size:0.82rem; color:#475569; word-break:break-all;">-</span>
+                            </div>
+                            <div class="hod-info-row" id="hodRawTotalRow" style="display:none;">
+                                <span class="hod-label">상품 주문 금액</span>
+                                <span class="hod-value" id="hodRawTotal">-</span>
+                            </div>
+                            <div class="hod-info-row" id="hodUsedPointsRow" style="display:none;">
+                                <span class="hod-label">포인트 사용</span>
+                                <span class="hod-value" id="hodUsedPoints" style="color:#dc2626; font-weight:600;">-</span>
+                            </div>
+                            <div class="hod-info-row" id="hodCouponRow" style="display:none;">
+                                <span class="hod-label">쿠폰 할인</span>
+                                <span class="hod-value" id="hodCouponInfo" style="color:#dc2626; font-weight:600;">-</span>
+                            </div>
+                            <div class="hod-info-row" style="border-top:1px dashed #cbd5e1; padding-top:10px; margin-top:4px;">
+                                <span class="hod-label" style="font-weight:700; color:#0f172a;">최종 결제 금액</span>
+                                <span class="hod-value" id="hodTotalPrice" style="font-size:1.15rem; font-weight:800; color:#e11d48;">0원</span>
+                            </div>
+                        </div>
+
+                        <div class="hod-delivery-edit hod-no-print">
+                            <div style="font-size:0.82rem; font-weight:700; color:#475569; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+                                <span><i class="fa-solid fa-truck"></i> 배송 정보 수정</span>
+                                <a id="hodTrackingLookupLink" href="#" target="_blank" style="display:none; font-size:0.78rem; color:#2563eb; text-decoration:none; font-weight:600;">
+                                    배송조회 <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                </a>
+                            </div>
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+                                <select id="hodCourierSelect" class="form-control" style="height:34px; font-size:0.85rem; padding:2px 8px;">
+                                    <option value="">택배사 선택</option>
+                                    <option value="CJ대한통운">CJ대한통운</option>
+                                    <option value="우체국택배">우체국택배</option>
+                                    <option value="한진택배">한진택배</option>
+                                    <option value="롯데택배">롯데택배</option>
+                                    <option value="로젠택배">로젠택배</option>
+                                    <option value="경동택배">경동택배</option>
+                                    <option value="대신택배">대신택배</option>
+                                    <option value="기타">기타</option>
+                                </select>
+                                <input type="text" id="hodTrackingInput" class="form-control" placeholder="운송장 번호 입력" style="height:34px; font-size:0.85rem; padding:4px 10px;">
+                            </div>
+                            <div style="display:flex; gap:8px;">
+                                <select id="hodStatusSelect" class="form-control" style="height:34px; font-size:0.85rem; padding:2px 8px; flex:1;">
+                                    <option value="pending">결제대기</option>
+                                    <option value="준비중">배송준비중</option>
+                                    <option value="배송중">배송중</option>
+                                    <option value="배송완료">배송완료</option>
+                                    <option value="취소">주문취소</option>
+                                </select>
+                                <button type="button" id="hodSaveDeliveryBtn" class="btn-primary" style="height:34px; padding:0 14px; font-size:0.85rem; white-space:nowrap;">
+                                    저장
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 중단: 발주 제품 및 수량 상세 테이블 -->
+                <div class="hod-card" style="margin-top:16px;">
+                    <div class="hod-card-title">
+                        <span><i class="fa-solid fa-boxes-stacked" style="color:#f59e0b;"></i> 발주 제품 및 수량 상세</span>
+                        <span id="hodItemsSummaryBadge" style="font-size:0.85rem; font-weight:700; color:#1e293b; background:#fef3c7; padding:3px 10px; border-radius:12px;">총 0개</span>
+                    </div>
+                    <div style="overflow-x:auto;">
+                        <table class="hod-items-table">
+                            <thead>
+                                <tr>
+                                    <th style="text-align:left;">발주 제품명 / 옵션</th>
+                                    <th style="text-align:right; width:110px;">단가</th>
+                                    <th style="text-align:center; width:80px;">수량</th>
+                                    <th style="text-align:right; width:120px;">합계</th>
+                                    <th style="text-align:center; width:95px;" class="hod-no-print">현재 재고</th>
+                                </tr>
+                            </thead>
+                            <tbody id="hodItemsTableBody">
+                                <tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:20px;">품목 정보를 불러오는 중...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 하단: 관리자 내부 메모 -->
+                <div class="hod-card" style="margin-top:16px;">
+                    <div class="hod-card-title">
+                        <span><i class="fa-solid fa-note-sticky" style="color:#8b5cf6;"></i> 관리자 내부 메모 (팀원 공유용)</span>
+                        <span id="hodAdminMemoSavedMsg" style="font-size:0.78rem; color:#16a34a; font-weight:600; display:none;"><i class="fa-solid fa-check"></i> 저장됨</span>
+                    </div>
+                    <div style="display:flex; gap:8px;" class="hod-no-print">
+                        <input type="text" id="hodAdminMemoInput" class="form-control" placeholder="예: 세금계산서 발행 완료 / 현장 납품 일정 확인 필요 / 착불 화물 발송" style="height:38px; font-size:0.9rem;">
+                        <button type="button" id="hodSaveMemoBtn" class="btn-primary" style="height:38px; padding:0 16px; background:#8b5cf6; border-color:#7c3aed; white-space:nowrap;">메모 저장</button>
+                    </div>
+                    <div id="hodAdminMemoPrintText" class="hod-print-only" style="font-size:0.9rem; color:#334155;">-</div>
+                </div>
+            </div>
+
+            <div class="modal-footer hod-no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="hodCopyShippingBtn" class="btn-secondary" style="margin-right:0; display:inline-flex; align-items:center; gap:6px; font-weight:600; color:#0f172a;">
+                        <i class="fa-solid fa-clipboard-list" style="color:#3498db;"></i> 택배 발송정보 전체 복사
+                    </button>
+                    <button type="button" id="hodPrintBtn" class="btn-secondary" style="margin-right:0; display:inline-flex; align-items:center; gap:6px; font-weight:600; color:#0f172a;">
+                        <i class="fa-solid fa-print" style="color:#475569;"></i> 주문서 인쇄
+                    </button>
+                </div>
+                <button type="button" class="btn-primary" id="cancelHomepageOrderDetailBtn" style="background:#475569; border-color:#334155;">닫기</button>
             </div>
         </div>
     </div>

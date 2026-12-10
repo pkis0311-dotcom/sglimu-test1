@@ -1357,3 +1357,214 @@ td {
     font-size: inherit !important;
     color: inherit !important;
 }
+
+/* -------------------------------------
+   HOMEPAGE ORDER DETAIL MODAL & ROW UX
+-------------------------------------- */
+#homepageOrderTableBody tr.clickable-order-row {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+#homepageOrderTableBody tr.clickable-order-row:hover {
+    background-color: #f0f7ff;
+}
+
+.hod-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.hod-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+@media (max-width: 780px) {
+    .hod-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.hod-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.hod-card-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #1e293b;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.hod-info-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.hod-info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    font-size: 0.9rem;
+}
+
+.hod-info-row-block {
+    flex-direction: column;
+    gap: 5px;
+}
+
+.hod-label {
+    color: #64748b;
+    font-size: 0.84rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.hod-value {
+    color: #0f172a;
+    text-align: right;
+    word-break: break-word;
+}
+
+.hod-address-box {
+    width: 100%;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 9px 11px;
+    font-size: 0.88rem;
+    color: #0f172a;
+    line-height: 1.45;
+}
+
+.hod-memo-box {
+    width: 100%;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 6px;
+    padding: 8px 11px;
+    font-size: 0.88rem;
+    color: #92400e;
+    line-height: 1.45;
+}
+
+.hod-mini-btn {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s;
+}
+
+.hod-mini-btn:hover {
+    background: #e2e8f0;
+}
+
+.hod-icon-btn {
+    background: transparent;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+    padding: 2px 6px;
+    margin-left: 6px;
+    font-size: 0.75rem;
+    color: #64748b;
+    cursor: pointer;
+}
+
+.hod-icon-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.hod-delivery-edit {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #f1f5f9;
+}
+
+.hod-items-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+}
+
+.hod-items-table th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 700;
+    font-size: 0.82rem;
+    padding: 9px 10px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.hod-items-table td {
+    padding: 10px;
+    border-bottom: 1px solid #f1f5f9;
+    color: #0f172a;
+}
+
+.hod-items-table tr:last-child td {
+    border-bottom: none;
+}
+
+.hod-print-only {
+    display: none;
+}
+
+@media print {
+    body.printing-order-detail * {
+        visibility: hidden;
+    }
+    body.printing-order-detail #homepageOrderDetailModal,
+    body.printing-order-detail #homepageOrderDetailModal * {
+        visibility: visible;
+    }
+    body.printing-order-detail #homepageOrderDetailModal {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: auto;
+        background: #fff !important;
+        display: block !important;
+    }
+    body.printing-order-detail .hod-modal-box {
+        max-width: 100% !important;
+        max-height: none !important;
+        box-shadow: none !important;
+    }
+    body.printing-order-detail .hod-modal-body {
+        overflow: visible !important;
+        background: #fff !important;
+    }
+    body.printing-order-detail .hod-no-print {
+        display: none !important;
+    }
+    body.printing-order-detail .hod-print-only {
+        display: block !important;
+    }
+}

@@ -77,16 +77,15 @@ window.openOrderReceiptModal = function(order) {
     
     let buyerName = '구매자';
     let payMethodName = '신용카드 (NICEPAY)';
-    if (order.customer_name) {
-        const parts = order.customer_name.split('||');
-        buyerName = parts[0] || '구매자';
-        if (parts.length > 1) {
-            const m = parts[1];
-            if (m === 'CARD') payMethodName = '신용카드 (NICEPAY)';
-            else if (m === 'BANK') payMethodName = '계좌이체 (NICEPAY)';
-            else if (m === 'DIRECT_BANK') payMethodName = '무통장 입금';
-        }
+    const parts = order.customer_name ? order.customer_name.split('||') : [];
+    if (parts.length > 0 && parts[0]) {
+        buyerName = parts[0];
     }
+    const payCode = order.payment_method || (parts.length > 1 ? parts[1] : '');
+    if (payCode === 'CARD') payMethodName = '신용카드 (NICEPAY)';
+    else if (payCode === 'BANK') payMethodName = '계좌이체 (NICEPAY)';
+    else if (payCode === 'DIRECT_BANK') payMethodName = '무통장 입금';
+    else if (payCode === 'POINT') payMethodName = '포인트/쿠폰 전액결제';
 
     let orderTid = order.tid || null;
     if (!orderTid && order.customer_name && order.customer_name.includes('||TID:')) {
@@ -709,7 +708,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     // 결제완료(준비중/배송중/배송완료 등) 또는 카드/계좌이체 결제건은 영수증 버튼 무조건 생성!
                     const isPaid = order.status !== 'pending' && order.status !== '결제대기' && order.status !== 'cancel' && order.status !== '취소';
-                    const isOnlinePay = order.customer_name && (order.customer_name.includes('||CARD||') || order.customer_name.includes('||BANK||'));
+                    const isOnlinePay = order.payment_method === 'CARD' || order.payment_method === 'BANK' || (order.customer_name && (order.customer_name.includes('||CARD||') || order.customer_name.includes('||BANK||')));
 
                     let receiptBtnHtml = '';
                     if (orderTid || isPaid || isOnlinePay) {
@@ -926,14 +925,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (updateErr) throw updateErr;
 
                 // 3. 포인트 사용 여부 확인 후 환불 처리
-                let usedPoints = 0;
-                if (order.customer_name && order.customer_name.includes('||USED_POINTS:')) {
+                let usedPoints = Number(order.used_points) || 0;
+                if (!usedPoints && order.customer_name && order.customer_name.includes('||USED_POINTS:')) {
                     const m = order.customer_name.match(/\|\|USED_POINTS:(\d+)/);
                     if (m) usedPoints = parseInt(m[1], 10) || 0;
                 }
 
-                let targetUid = null;
-                if (order.customer_name && order.customer_name.includes('||USER_ID:')) {
+                let targetUid = order.user_id || null;
+                if (!targetUid && order.customer_name && order.customer_name.includes('||USER_ID:')) {
                     const um = order.customer_name.match(/\|\|USER_ID:([^|]+)/);
                     if (um) targetUid = um[1];
                 }

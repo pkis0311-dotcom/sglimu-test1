@@ -2565,17 +2565,35 @@ downloadExcelBtn.addEventListener('click', () => {
         return;
     }
 
-    // 엑셀 표로 만들 데이터 가공 (한글 컬럼 적용)
-    const excelData = globalOrders.map(o => ({
-        "접수번호": o.id,
-        "고객명/소속": o.customer_name ? o.customer_name.split('||')[0] : "익명",
-        "연락처": o.customer_phone || "미입력",
-        "주문 상품명": o.product_name,
-        "구매 수량": o.quantity,
-        "총 결제/청구액": o.total_price,
-        "처리 상태": o.status === 'pending' ? '배송준비중' : o.status === 'shipped' ? '배송중' : '처리완료',
-        "접수 일자 (KST 기준)": new Date(o.created_at).toLocaleString('ko-KR')
-    }));
+    // 엑셀 표로 만들 데이터 가공 (한글 컬럼 적용 - 정규화 컬럼 우선 사용)
+    const excelData = globalOrders.map(o => {
+        const parts = o.customer_name ? o.customer_name.split('||') : [];
+        const buyerName = parts[0] ? parts[0].replace('[전화] ', '') : '익명';
+        const org = o.organization || (!String(o.customer_name || '').startsWith('[전화]') ? (parts[2] || '') : '');
+        const recipName = o.recipient_name || buyerName;
+        const recipPhone = o.recipient_phone || o.customer_phone || '미입력';
+        let addr = o.address || '';
+        if (!addr && o.customer_name) {
+            const m = o.customer_name.match(/\|\|ADDR:([^|]+)/);
+            if (m) {
+                try { addr = decodeURIComponent(m[1]).replace(/\|\|/g, ' ').trim(); } catch (e) {}
+            }
+        }
+        return {
+            "접수번호": o.id,
+            "주문자명": buyerName,
+            "소속 기관/학교": org || '-',
+            "주문자 연락처": o.customer_phone || "미입력",
+            "수령인": recipName,
+            "수령인 연락처": recipPhone,
+            "배송지 주소": addr || '-',
+            "주문 상품명": o.product_name,
+            "구매 수량": o.quantity,
+            "총 결제/청구액": o.total_price,
+            "처리 상태": o.status === 'pending' ? '결제대기' : (o.status === 'shipped' ? '배송중' : (o.status || '처리완료')),
+            "접수 일자 (KST 기준)": new Date(o.created_at).toLocaleString('ko-KR')
+        };
+    });
 
     // 가상 워크북 및 시트 생성
     const worksheet = XLSX.utils.json_to_sheet(excelData);
@@ -6122,17 +6140,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (logError) throw logError;
 
-                // 2. 주문 등록 처리 (orders insert - 주문 통계 포함 목적)
-                // customer_name 에 [전화] 접두사 및 파이프라인 합산
+                // 2. 주문 등록 처리 (orders insert - 정규화 컬럼 우선 + 레거시 스키마 폴백)
                 const dbCustomerName = `[전화] ${customerName}||${managerName}||${memo}||${uploadedFileUrl}`;
-                const { error: orderError } = await db.from('orders').insert([{
+                const legacyPhoneOrder = {
                     customer_name: dbCustomerName,
                     customer_phone: customerPhone,
                     product_name: prodName,
                     quantity: qty,
                     total_price: totalPrice,
                     status: 'completed'
-                }]);
+                };
+                const normalizedPhoneOrder = {
+                    ...legacyPhoneOrder,
+                    recipient_name: customerName,
+                    recipient_phone: customerPhone || null,
+                    payment_method: 'PHONE',
+                    items: [{ id: pid || null, name: prodName, qty: qty, price: discountPrice }],
+                    raw_total_price: totalPrice,
+                    customer_memo: memo || null
+                };
+                let { error: orderError } = await db.from('orders').insert([normalizedPhoneOrder]);
+                if (orderError) {
+                    const code = String(orderError.code || '');
+                    const msg = String(orderError.message || '').toLowerCase();
+                    if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
+                        const retryRes = await db.from('orders').insert([legacyPhoneOrder]);
+                        orderError = retryRes.error;
+                    }
+                }
 
                 if (orderError) throw orderError;
 
@@ -6246,23 +6281,29 @@ document.addEventListener('DOMContentLoaded', () => {
             const customerPhone = order.customer_phone ? order.customer_phone.toLowerCase() : '';
             const productName = order.product_name ? order.product_name.toLowerCase() : '';
             const orderId = order.id ? order.id.toString().toLowerCase() : '';
+            const orderAddr = order.address ? order.address.toLowerCase() : '';
+            const orderOrg = order.organization ? order.organization.toLowerCase() : '';
+            const orderEmail = order.customer_email ? order.customer_email.toLowerCase() : '';
+            const recipName = order.recipient_name ? order.recipient_name.toLowerCase() : '';
+            const recipPhone = order.recipient_phone ? order.recipient_phone.toLowerCase() : '';
 
-            // 검색에서 결제수단 한글 검색 지원
+            // 검색에서 결제수단 한글 검색 지원 (정규화 컬럼 우선, 레거시 폴백)
             let payMethodNameKo = '';
-            if (order.customer_name) {
-                const parts = order.customer_name.split('||');
-                if (parts.length > 1) {
-                    const m = parts[1];
-                    if (m === 'CARD') payMethodNameKo = '카드 신용카드';
-                    else if (m === 'BANK') payMethodNameKo = '계좌이체 실시간계좌';
-                    else if (m === 'DIRECT_BANK') payMethodNameKo = '무통장 무통장입금';
-                }
-            }
+            const rawMethod = order.payment_method || (order.customer_name ? (order.customer_name.split('||')[1] || '') : '');
+            if (rawMethod === 'CARD') payMethodNameKo = '카드 신용카드';
+            else if (rawMethod === 'BANK') payMethodNameKo = '계좌이체 실시간계좌';
+            else if (rawMethod === 'DIRECT_BANK') payMethodNameKo = '무통장 무통장입금';
+            else if (rawMethod === 'POINT') payMethodNameKo = '포인트 전액결제';
 
             const queryMatch = customerName.includes(query) || 
                                customerPhone.includes(query) || 
                                productName.includes(query) ||
                                orderId.includes(query) ||
+                               orderAddr.includes(query) ||
+                               orderOrg.includes(query) ||
+                               orderEmail.includes(query) ||
+                               recipName.includes(query) ||
+                               recipPhone.includes(query) ||
                                payMethodNameKo.includes(query);
 
             return queryMatch;
@@ -6284,22 +6325,23 @@ document.addEventListener('DOMContentLoaded', () => {
             let isPhoneOrder = false;
             let payMethodLabel = '';
             let payMethodBadge = '';
+            const metaForRow = parseHomepageOrderMetadata(order);
 
-            if (order.customer_name) {
-                if (order.customer_name.startsWith('[전화] ')) {
-                    isPhoneOrder = true;
-                    displayName = order.customer_name.split('||')[0];
-                } else {
-                    const parts = order.customer_name.split('||');
-                    displayName = parts[0];
-                    if (parts.length > 1) {
-                        const method = parts[1];
-                        if (method === 'CARD') payMethodLabel = '카드';
-                        else if (method === 'BANK') payMethodLabel = '계좌이체';
-                        else if (method === 'DIRECT_BANK') payMethodLabel = '무통장';
-                    }
-                }
+            if (order.customer_name && order.customer_name.startsWith('[전화] ')) {
+                isPhoneOrder = true;
+                displayName = order.customer_name.split('||')[0];
+            } else {
+                displayName = metaForRow.buyerName || '익명';
+                const method = metaForRow.payMethodCode;
+                if (method === 'CARD') payMethodLabel = '카드';
+                else if (method === 'BANK') payMethodLabel = '계좌이체';
+                else if (method === 'DIRECT_BANK') payMethodLabel = '무통장';
+                else if (method === 'POINT') payMethodLabel = '포인트';
             }
+
+            const recipientDiffBadge = metaForRow.isDifferentRecipient
+                ? `<div style="font-size:0.74rem; color:#0369a1; margin-top:2px;"><i class="fa-solid fa-people-arrows"></i> 수령: ${escapeOrderHtml(metaForRow.recipientName)}</div>`
+                : '';
 
             if (payMethodLabel) {
                 let badgeBg = '#e0e0e0';
@@ -6313,6 +6355,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else if (payMethodLabel === '무통장') {
                     badgeBg = '#fff3e0';
                     badgeColor = '#fb8c00';
+                } else if (payMethodLabel === '포인트') {
+                    badgeBg = '#e8f5e9';
+                    badgeColor = '#2e7d32';
                 }
                 payMethodBadge = `<span style="font-size:0.75rem; background:${badgeBg}; color:${badgeColor}; padding:2px 4px; border-radius:3px; font-weight:bold; margin-left:5px;">${payMethodLabel}</span>`;
             }
@@ -6383,14 +6428,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let receiptBtnHtml = '';
             if (orderTid || isPaid || isOnlinePay) {
-                receiptBtnHtml = `<button class="minor-btn" onclick="if(window.openOrderReceiptModal) window.openOrderReceiptModal(window.adminOrdersMap[${order.id}]); else openNicepayReceipt('${orderTid || ''}', '0', '${order.created_at}', '${order.id}');" title="영수증 자동 확인/출력" style="padding:2px 6px; font-size:0.75rem; margin-top:4px; display:inline-flex; align-items:center; gap:3px; background:#e8f0fe; color:#1a73e8; border:1px solid #aecbfa; cursor:pointer;"><i class="fa-solid fa-receipt"></i> 영수증</button>`;
+                receiptBtnHtml = `<button class="minor-btn" onclick="if(window.openOrderReceiptModal) window.openOrderReceiptModal(window.adminOrdersMap['${order.id}']); else openNicepayReceipt('${orderTid || ''}', '0', '${order.created_at}', '${order.id}');" title="영수증 자동 확인/출력" style="padding:2px 6px; font-size:0.75rem; margin-top:4px; display:inline-flex; align-items:center; gap:3px; background:#e8f0fe; color:#1a73e8; border:1px solid #aecbfa; cursor:pointer;"><i class="fa-solid fa-receipt"></i> 영수증</button>`;
             }
+
+            tr.className = 'clickable-order-row';
+            tr.title = '클릭하여 주문자 및 발주 상세 정보 확인';
+            tr.addEventListener('click', (e) => {
+                if (e.target.closest('select, input, button, a, label')) return;
+                openHomepageOrderDetail(order.id);
+            });
 
             tr.innerHTML = `
                 <td style="font-family:monospace; font-weight:bold; color:#555;" title="${fullId}">#${displayId}</td>
-                <td style="font-weight:600;">${displayName}${payMethodBadge} ${isPhoneOrder ? '<span style="font-size:0.75rem; background:#78909c; color:#fff; padding:2px 4px; border-radius:3px; font-weight:normal; margin-left:5px;">전화</span>' : ''}</td>
-                <td>${order.customer_phone || '-'}</td>
-                <td style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${order.product_name || ''}">${order.product_name || '정보없음'}</td>
+                <td style="font-weight:600;">${escapeOrderHtml(displayName)}${payMethodBadge} ${isPhoneOrder ? '<span style="font-size:0.75rem; background:#78909c; color:#fff; padding:2px 4px; border-radius:3px; font-weight:normal; margin-left:5px;">전화</span>' : ''}${recipientDiffBadge}</td>
+                <td>${escapeOrderHtml(order.customer_phone || '-')}</td>
+                <td style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeOrderHtml(order.product_name || '')}">${escapeOrderHtml(order.product_name || '정보없음')}</td>
                 <td>${order.quantity || 1}개</td>
                 <td style="font-weight:600;">${price.toLocaleString()}원</td>
                 <td style="font-size:0.85rem; color:#666;">${dateStr}</td>
@@ -6415,14 +6467,14 @@ document.addEventListener('DOMContentLoaded', () => {
     async function updateHomepageOrderStatus(orderId, newStatus) {
         if (!confirm('주문의 배송 상태를 변경하시겠습니까?')) {
             applyHomepageOrderFilters();
-            return;
+            return false;
         }
 
         try {
             // 1. 기존 주문 정보(기존 상태 및 품목 정보) 조회
             const { data: order, error: fetchErr } = await db
                 .from('orders')
-                .select('id, status, customer_name, product_name, total_price, tid')
+                .select('*')
                 .eq('id', orderId)
                 .single();
 
@@ -6501,35 +6553,36 @@ document.addEventListener('DOMContentLoaded', () => {
             const isAlreadyDeducted = !logCheckErr && existingLogs && existingLogs.length > 0;
             const isCompletedStatus = (newStatus === '준비중' || newStatus === '배송중' || newStatus === '배송완료');
 
-            // 4. 아직 차감되지 않았고, 완료 성격의 상태로 변경될 때 재고 차감 처리
+            // 4. 아직 차감되지 않았고, 완료 성격의 상태로 변경될 때 재고 차감 처리 (정규화 items 우선, 레거시 폴백)
             if (!isAlreadyDeducted && isCompletedStatus) {
-                const parts = order.customer_name ? order.customer_name.split('||') : [];
-                if (parts.length > 3) {
-                    const itemsJson = parts[3];
-                    try {
-                        const items = JSON.parse(itemsJson);
-                        if (Array.isArray(items)) {
-                            for (const item of items) {
-                                const pid = item.id;
-                                const qty = parseInt(item.qty) || 0;
-                                const pName = item.name || order.product_name;
+                let items = Array.isArray(order.items) ? order.items : null;
+                if (!items) {
+                    const parts = order.customer_name ? order.customer_name.split('||') : [];
+                    if (parts.length > 3) {
+                        try {
+                            items = JSON.parse(parts[3]);
+                        } catch (jsonErr) {
+                            console.error('주문 품목 메타데이터 파싱 중 오류:', jsonErr);
+                        }
+                    }
+                }
+                if (Array.isArray(items)) {
+                    for (const item of items) {
+                        const pid = item.id;
+                        const qty = parseInt(item.qty) || 0;
+                        const pName = item.name || order.product_name;
 
-                                if (pid && qty > 0) {
-                                    // inventory_logs 삽입 (트리거가 products 테이블 stock을 자동으로 차감함)
-                                    const { error: logErr } = await db.from('inventory_logs').insert([{
-                                        product_id: pid,
-                                        change_amount: -qty,
-                                        reason: `[${pName}] 홈페이지 주문 입금확인 출고 (주문번호: #${orderId})`,
-                                        manager_name: (loggedInUser && loggedInUser.full_name) ? loggedInUser.full_name : '관리자(수동확인)'
-                                    }]);
-                                    if (logErr) {
-                                        console.error(`재고 로그 생성 실패 (제품 ID: ${pid}):`, logErr);
-                                    }
-                                }
+                        if (pid && qty > 0) {
+                            const { error: logErr } = await db.from('inventory_logs').insert([{
+                                product_id: pid,
+                                change_amount: -qty,
+                                reason: `[${pName}] 홈페이지 주문 입금확인 출고 (주문번호: #${orderId})`,
+                                manager_name: (loggedInUser && loggedInUser.full_name) ? loggedInUser.full_name : '관리자(수동확인)'
+                            }]);
+                            if (logErr) {
+                                console.error(`재고 로그 생성 실패 (제품 ID: ${pid}):`, logErr);
                             }
                         }
-                    } catch (jsonErr) {
-                        console.error('주문 품목 메타데이터 파싱 중 오류:', jsonErr);
                     }
                 }
             }
@@ -6563,13 +6616,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                // 포인트 환불
-                if (order.customer_name && order.customer_name.includes('||USED_POINTS:')) {
+                // 포인트 환불 (정규화 컬럼 우선, 레거시 폴백)
+                const hasUsedPoints = (Number(order.used_points) > 0) || (order.customer_name && order.customer_name.includes('||USED_POINTS:'));
+                if (hasUsedPoints) {
                     try {
-                        const mPts = order.customer_name.match(/\|\|USED_POINTS:(\d+)/);
-                        const mUid = order.customer_name.match(/\|\|USER_ID:([^|]+)/);
-                        const usedPts = mPts ? parseInt(mPts[1], 10) : 0;
-                        const uid = mUid ? mUid[1] : '';
+                        const mPts = order.customer_name ? order.customer_name.match(/\|\|USED_POINTS:(\d+)/) : null;
+                        const mUid = order.customer_name ? order.customer_name.match(/\|\|USER_ID:([^|]+)/) : null;
+                        const usedPts = Number(order.used_points) > 0 ? Number(order.used_points) : (mPts ? parseInt(mPts[1], 10) : 0);
+                        const uid = order.user_id || (mUid ? mUid[1] : '');
                         if (usedPts > 0 && uid) {
                             const currPts = (typeof window.getUserPoints === 'function') ? await window.getUserPoints(uid) : 0;
                             const refundedPts = currPts + usedPts;
@@ -6602,10 +6656,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof fetchOrders === 'function') {
                 await fetchOrders();
             }
+            return true;
         } catch (err) {
             console.error('주문 상태 변경 오류:', err);
             alert('상태 변경에 실패했습니다: ' + err.message);
             applyHomepageOrderFilters();
+            return false;
         }
     }
 
@@ -6647,6 +6703,723 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // 4. 주문 상세 정보 모달 로직
+    let currentDetailOrderId = null;
+    let currentDetailResolvedAddress = '';
+    let currentDetailMeta = null;
+    let currentDetailOrder = null;
+
+    function escapeOrderHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function safeDecodeOrderVal(val) {
+        try {
+            return decodeURIComponent(val);
+        } catch (e) {
+            return val;
+        }
+    }
+
+    function extractOrderTag(rawName, key) {
+        if (!rawName) return '';
+        const re = new RegExp(`\\|\\|${key}:([^|]+)`);
+        const m = rawName.match(re);
+        return m ? safeDecodeOrderVal(m[1]) : '';
+    }
+
+    function upsertOrderTag(rawName, key, val) {
+        const cleaned = (rawName || '').replace(new RegExp(`\\|\\|${key}:[^|]*`, 'g'), '');
+        return val ? `${cleaned}||${key}:${encodeURIComponent(val)}` : cleaned;
+    }
+
+    function parseHomepageOrderMetadata(order) {
+        const rawName = order.customer_name || '';
+        const isPhoneOrder = rawName.startsWith('[전화] ') || order.payment_method === 'PHONE';
+        const parts = rawName.split('||');
+
+        if (isPhoneOrder) {
+            const buyerName = (parts[0] || '').replace('[전화] ', '') || '익명';
+            const recipientName = order.recipient_name || extractOrderTag(rawName, 'RECIP_NAME') || buyerName;
+            const recipientPhone = order.recipient_phone || extractOrderTag(rawName, 'RECIP_PHONE') || order.customer_phone || '';
+            const isDifferentRecipient = Boolean(
+                (recipientName && recipientName !== buyerName) ||
+                (recipientPhone && order.customer_phone && recipientPhone !== order.customer_phone)
+            );
+            const items = Array.isArray(order.items) && order.items.length > 0
+                ? order.items
+                : [{
+                    id: null,
+                    name: order.product_name || '정보없음',
+                    qty: Number(order.quantity) || 1,
+                    price: null
+                }];
+
+            return {
+                isPhoneOrder: true,
+                buyerName,
+                recipientName,
+                recipientPhone,
+                isDifferentRecipient,
+                payMethodCode: 'PHONE',
+                payMethodLabel: '전화 발주',
+                org: order.organization || '',
+                items,
+                address: (order.address || extractOrderTag(rawName, 'ADDR')).replace(/\|\|/g, ' ').trim(),
+                email: order.customer_email || extractOrderTag(rawName, 'EMAIL'),
+                rawTotalPrice: order.raw_total_price !== undefined && order.raw_total_price !== null ? Number(order.raw_total_price) : null,
+                couponDiscount: Number(order.coupon_discount) || 0,
+                couponName: order.coupon_name || '',
+                usedPoints: Number(order.used_points) || 0,
+                userId: order.user_id || '',
+                tid: order.tid || '',
+                customerMemo: order.customer_memo || ((parts[2] && parts[2] !== '-') ? parts[2] : ''),
+                phoneManager: parts[1] || '',
+                phoneFileUrl: parts[3] || '',
+                adminMemo: order.admin_memo || extractOrderTag(rawName, 'ADMIN_MEMO')
+            };
+        }
+
+        const buyerName = parts[0] || '익명';
+        const payMethodCode = order.payment_method || parts[1] || '';
+        let payMethodLabel = '미지정';
+        if (payMethodCode === 'CARD') payMethodLabel = '신용카드 (NICEPAY)';
+        else if (payMethodCode === 'BANK') payMethodLabel = '실시간 계좌이체 (NICEPAY)';
+        else if (payMethodCode === 'DIRECT_BANK') payMethodLabel = '무통장입금';
+        else if (payMethodCode === 'POINT') payMethodLabel = '포인트/쿠폰 전액결제';
+
+        const org = order.organization || parts[2] || '';
+        let items = Array.isArray(order.items) ? order.items : [];
+        if (items.length === 0 && parts[3]) {
+            try {
+                const parsed = JSON.parse(parts[3]);
+                if (Array.isArray(parsed)) items = parsed;
+            } catch (e) {}
+        }
+        if (items.length === 0) {
+            items = [{
+                id: null,
+                name: order.product_name || '정보없음',
+                qty: Number(order.quantity) || 1,
+                price: null
+            }];
+        }
+
+        const rawAddr = order.address || extractOrderTag(rawName, 'ADDR');
+        const address = rawAddr ? rawAddr.replace(/\|\|/g, ' ').trim() : '';
+        const email = order.customer_email || extractOrderTag(rawName, 'EMAIL');
+        const rawTotalStr = extractOrderTag(rawName, 'RAW_TOTAL');
+        const rawTotalPrice = (order.raw_total_price !== undefined && order.raw_total_price !== null)
+            ? Number(order.raw_total_price)
+            : (rawTotalStr ? Number(rawTotalStr) : null);
+        const couponDiscStr = extractOrderTag(rawName, 'COUPON_DISC');
+        const couponDiscount = (order.coupon_discount !== undefined && order.coupon_discount !== null && Number(order.coupon_discount) > 0)
+            ? Number(order.coupon_discount)
+            : (couponDiscStr ? (Number(couponDiscStr) || 0) : 0);
+        const couponName = order.coupon_name || extractOrderTag(rawName, 'COUPON_NAME');
+        const customerMemo = order.customer_memo || extractOrderTag(rawName, 'MEMO');
+        const adminMemo = order.admin_memo || extractOrderTag(rawName, 'ADMIN_MEMO');
+        const usedPtsMatch = rawName.match(/\|\|USED_POINTS:(\d+)/);
+        const usedPoints = (order.used_points !== undefined && order.used_points !== null && Number(order.used_points) > 0)
+            ? Number(order.used_points)
+            : (usedPtsMatch ? (parseInt(usedPtsMatch[1], 10) || 0) : 0);
+        const uidMatch = rawName.match(/\|\|USER_ID:([^|]+)/);
+        const userId = order.user_id || (uidMatch ? uidMatch[1] : '');
+        const tidMatch = rawName.match(/\|\|TID:([^|]+)/);
+        const tid = order.tid || (tidMatch ? tidMatch[1] : '');
+
+        const recipientName = order.recipient_name || extractOrderTag(rawName, 'RECIP_NAME') || buyerName;
+        const recipientPhone = order.recipient_phone || extractOrderTag(rawName, 'RECIP_PHONE') || order.customer_phone || '';
+        const isDifferentRecipient = Boolean(
+            (recipientName && recipientName !== buyerName) ||
+            (recipientPhone && order.customer_phone && recipientPhone !== order.customer_phone)
+        );
+
+        return {
+            isPhoneOrder: false,
+            buyerName,
+            recipientName,
+            recipientPhone,
+            isDifferentRecipient,
+            payMethodCode,
+            payMethodLabel,
+            org,
+            items,
+            address,
+            email,
+            rawTotalPrice,
+            couponDiscount,
+            couponName,
+            usedPoints,
+            userId,
+            tid,
+            customerMemo,
+            adminMemo
+        };
+    }
+
+    function getOrderStatusStyle(status) {
+        if (status === 'pending') return { text: '결제대기', bg: '#ffebee', color: '#c62828' };
+        if (status === '준비중') return { text: '배송준비중', bg: '#e8f5e9', color: '#2e7d32' };
+        if (status === '배송중') return { text: '배송중', bg: '#e3f2fd', color: '#1565c0' };
+        if (status === '배송완료') return { text: '배송완료', bg: '#f1f8e9', color: '#558b2f' };
+        if (status === '취소') return { text: '주문취소', bg: '#efebe9', color: '#4e342e' };
+        return { text: status || '미지정', bg: '#eceff1', color: '#37474f' };
+    }
+
+    async function copyTextWithFeedback(text, btnEl, defaultHtml) {
+        if (!text) {
+            alert('복사할 내용이 없습니다.');
+            return;
+        }
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            if (btnEl) {
+                btnEl.innerHTML = '<i class="fa-solid fa-check"></i> 복사됨';
+                setTimeout(() => { btnEl.innerHTML = defaultHtml; }, 1600);
+            }
+        } catch (err) {
+            alert('복사에 실패했습니다: ' + err.message);
+        }
+    }
+
+    function updateDetailTrackingLookupLink(courier, tracking) {
+        const lookupLink = document.getElementById('hodTrackingLookupLink');
+        if (!lookupLink) return;
+        const t = (tracking || '').trim();
+        if (t) {
+            const q = courier ? `${courier} ${t}` : t;
+            lookupLink.href = `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
+            lookupLink.style.display = 'inline-flex';
+        } else {
+            lookupLink.style.display = 'none';
+        }
+    }
+
+    function renderOrderDetailItemsTable(order, meta) {
+        const tbody = document.getElementById('hodItemsTableBody');
+        const summaryBadge = document.getElementById('hodItemsSummaryBadge');
+        if (!tbody) return;
+
+        const items = meta.items || [];
+        const totalQty = items.reduce((acc, it) => acc + (Number(it.qty) || 0), 0) || Number(order.quantity) || 1;
+        if (summaryBadge) {
+            summaryBadge.textContent = `${items.length}종 / 총 ${totalQty.toLocaleString()}개`;
+        }
+
+        if (items.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:18px;">품목 정보가 없습니다.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = items.map(item => {
+            const qty = Number(item.qty) || 1;
+            const prod = (globalProducts || []).find(p =>
+                (item.id && String(p.id) === String(item.id)) ||
+                (!item.id && p.name && cleanHTMLAttr(p.name) === cleanHTMLAttr(item.name))
+            );
+
+            let unitPrice = (item.price !== undefined && item.price !== null) ? Number(item.price) : null;
+            let lineTotal = unitPrice !== null ? unitPrice * qty : null;
+
+            if (lineTotal === null && items.length === 1) {
+                const fallbackTotal = meta.rawTotalPrice !== null ? meta.rawTotalPrice : Number(order.total_price);
+                if (!isNaN(fallbackTotal)) {
+                    lineTotal = fallbackTotal;
+                    unitPrice = Math.round(fallbackTotal / qty);
+                }
+            }
+
+            let stockHtml = '<span style="color:#94a3b8; font-size:0.8rem;">-</span>';
+            if (prod && prod.stock !== undefined && prod.stock !== null) {
+                const st = Number(prod.stock);
+                if (st <= 0) {
+                    stockHtml = `<span style="background:#fee2e2; color:#dc2626; padding:2px 7px; border-radius:10px; font-size:0.78rem; font-weight:700;">품절 (0)</span>`;
+                } else if (st < qty) {
+                    stockHtml = `<span style="background:#fef3c7; color:#b45309; padding:2px 7px; border-radius:10px; font-size:0.78rem; font-weight:700;">${st}개 (부족)</span>`;
+                } else {
+                    stockHtml = `<span style="color:#15803d; font-weight:600; font-size:0.84rem;">${st.toLocaleString()}개</span>`;
+                }
+            }
+
+            const thumbHtml = prod && prod.image_url
+                ? `<img src="${escapeOrderHtml(prod.image_url)}" alt="" style="width:36px; height:36px; object-fit:contain; border-radius:6px; border:1px solid #e2e8f0; background:#fff; flex-shrink:0;">`
+                : `<div style="width:36px; height:36px; border-radius:6px; background:#f1f5f9; color:#94a3b8; display:flex; align-items:center; justify-content:center; flex-shrink:0;"><i class="fa-solid fa-box"></i></div>`;
+
+            return `
+                <tr>
+                    <td>
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            ${thumbHtml}
+                            <div>
+                                <div style="font-weight:600; color:#0f172a; line-height:1.35;">${escapeOrderHtml(item.name || order.product_name || '-')}</div>
+                                ${item.id ? `<div style="font-size:0.75rem; color:#94a3b8;">상품ID: ${escapeOrderHtml(item.id)}</div>` : ''}
+                            </div>
+                        </div>
+                    </td>
+                    <td style="text-align:right; color:#475569;">${unitPrice !== null ? unitPrice.toLocaleString() + '원' : '-'}</td>
+                    <td style="text-align:center; font-weight:700; color:#0f172a;">${qty.toLocaleString()}개</td>
+                    <td style="text-align:right; font-weight:700; color:#0f172a;">${lineTotal !== null ? lineTotal.toLocaleString() + '원' : '-'}</td>
+                    <td style="text-align:center;" class="hod-no-print">${stockHtml}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    async function openHomepageOrderDetail(orderId) {
+        const modal = document.getElementById('homepageOrderDetailModal');
+        if (!modal) return;
+
+        let order = globalHomepageOrders.find(o => String(o.id) === String(orderId));
+        if (!order && window.adminOrdersMap) {
+            order = window.adminOrdersMap[orderId];
+        }
+        if (!order) {
+            const { data } = await db.from('orders').select('*').eq('id', orderId).single();
+            order = data;
+        }
+        if (!order) {
+            alert('주문 정보를 찾을 수 없습니다.');
+            return;
+        }
+
+        // 제품 목록이 아직 로드되지 않은 경우 재고/이미지 표시를 위해 로드
+        if (!globalProducts || globalProducts.length === 0) {
+            try {
+                const { data: prods } = await db.from('products').select('id, name, price, stock, image_url');
+                if (prods) globalProducts = prods;
+            } catch (e) {}
+        }
+
+        const meta = parseHomepageOrderMetadata(order);
+        currentDetailOrderId = order.id;
+        currentDetailOrder = order;
+        currentDetailMeta = meta;
+        currentDetailResolvedAddress = meta.address || '';
+
+        const displayId = order.id ? order.id.toString().substring(0, 8).toUpperCase() : 'N/A';
+        const statusInfo = getOrderStatusStyle(order.status || 'pending');
+        const createdAtStr = order.created_at ? new Date(order.created_at).toLocaleString('ko-KR') : '-';
+
+        document.getElementById('hodOrderNumber').textContent = `#${displayId}`;
+        document.getElementById('hodCreatedAt').textContent = createdAtStr;
+
+        const typeBadge = document.getElementById('hodOrderTypeBadge');
+        if (meta.isPhoneOrder) {
+            typeBadge.textContent = '전화 발주';
+            typeBadge.style.background = '#f1f5f9';
+            typeBadge.style.color = '#475569';
+        } else {
+            typeBadge.textContent = '홈페이지 주문';
+            typeBadge.style.background = '#e0f2fe';
+            typeBadge.style.color = '#0369a1';
+        }
+
+        const statusBadge = document.getElementById('hodStatusBadge');
+        statusBadge.textContent = statusInfo.text;
+        statusBadge.style.background = statusInfo.bg;
+        statusBadge.style.color = statusInfo.color;
+
+        // 주문자 / 배송지 정보
+        document.getElementById('hodCustomerName').textContent = meta.buyerName;
+
+        const orgRow = document.getElementById('hodOrgRow');
+        const orgEl = document.getElementById('hodOrg');
+        if (meta.org) {
+            orgRow.style.display = 'flex';
+            orgEl.textContent = meta.org;
+        } else {
+            orgRow.style.display = 'none';
+            orgEl.textContent = '-';
+        }
+
+        const phoneVal = order.customer_phone || '-';
+        const phoneLink = document.getElementById('hodCustomerPhoneLink');
+        phoneLink.textContent = phoneVal;
+        phoneLink.href = order.customer_phone ? `tel:${order.customer_phone.replace(/[^0-9+]/g, '')}` : '#';
+
+        const emailRow = document.getElementById('hodEmailRow');
+        const emailEl = document.getElementById('hodEmail');
+        if (meta.email) {
+            emailRow.style.display = 'flex';
+            emailEl.textContent = meta.email;
+        } else {
+            emailRow.style.display = 'none';
+            emailEl.textContent = '-';
+        }
+
+        const memberRow = document.getElementById('hodMemberRow');
+        memberRow.style.display = 'none';
+        document.getElementById('hodMemberInfo').textContent = '-';
+
+        // 수령인(받는 분) 표시 (주문자 동일 vs 대리 발주)
+        const recipSummaryEl = document.getElementById('hodRecipientSummary');
+        const recipDiffBox = document.getElementById('hodRecipientDiffBox');
+        if (meta.isDifferentRecipient) {
+            if (recipSummaryEl) {
+                recipSummaryEl.innerHTML = '<span style="background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:4px; font-size:0.8rem; font-weight:700;">별도 수령인 (대리 발주)</span>';
+            }
+            if (recipDiffBox) {
+                recipDiffBox.style.display = 'block';
+                document.getElementById('hodRecipientName').textContent = meta.recipientName || '-';
+                const recipPh = meta.recipientPhone || '-';
+                const recipLink = document.getElementById('hodRecipientPhoneLink');
+                recipLink.textContent = recipPh;
+                recipLink.href = meta.recipientPhone ? `tel:${meta.recipientPhone.replace(/[^0-9+]/g, '')}` : '#';
+            }
+        } else {
+            if (recipSummaryEl) {
+                recipSummaryEl.innerHTML = '<span style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:4px; font-size:0.8rem; font-weight:600;">주문자 동일</span>';
+            }
+            if (recipDiffBox) recipDiffBox.style.display = 'none';
+        }
+
+        const addressEl = document.getElementById('hodAddress');
+        addressEl.innerHTML = meta.address
+            ? escapeOrderHtml(meta.address)
+            : '<span style="color:#94a3b8;">주문 시점 주소 확인 중...</span>';
+
+        const customerMemoRow = document.getElementById('hodCustomerMemoRow');
+        const customerMemoEl = document.getElementById('hodCustomerMemo');
+        if (meta.customerMemo) {
+            customerMemoRow.style.display = 'flex';
+            customerMemoEl.textContent = meta.customerMemo;
+        } else {
+            customerMemoRow.style.display = 'none';
+            customerMemoEl.textContent = '-';
+        }
+
+        // 결제 정보
+        document.getElementById('hodPayMethod').textContent = meta.payMethodLabel;
+
+        const tidRow = document.getElementById('hodTidRow');
+        if (meta.tid) {
+            tidRow.style.display = 'flex';
+            document.getElementById('hodTid').textContent = meta.tid;
+        } else {
+            tidRow.style.display = 'none';
+        }
+
+        const isPaid = order.status !== 'pending' && order.status !== '결제대기' && order.status !== 'cancel' && order.status !== '취소';
+        const isOnlinePay = meta.payMethodCode === 'CARD' || meta.payMethodCode === 'BANK';
+        const receiptBtn = document.getElementById('hodReceiptBtn');
+        if (receiptBtn) {
+            if (meta.tid || isPaid || isOnlinePay) {
+                receiptBtn.style.display = 'inline-flex';
+                receiptBtn.onclick = () => {
+                    if (window.openOrderReceiptModal) window.openOrderReceiptModal(order);
+                    else openNicepayReceipt(meta.tid || '', '0', order.created_at, order.id);
+                };
+            } else {
+                receiptBtn.style.display = 'none';
+            }
+        }
+
+        const totalPrice = Number(order.total_price) || 0;
+        const rawTotalRow = document.getElementById('hodRawTotalRow');
+        if (meta.rawTotalPrice !== null && (meta.usedPoints > 0 || meta.couponDiscount > 0)) {
+            rawTotalRow.style.display = 'flex';
+            document.getElementById('hodRawTotal').textContent = `${meta.rawTotalPrice.toLocaleString()}원`;
+        } else {
+            rawTotalRow.style.display = 'none';
+        }
+
+        const usedPtsRow = document.getElementById('hodUsedPointsRow');
+        if (meta.usedPoints > 0) {
+            usedPtsRow.style.display = 'flex';
+            document.getElementById('hodUsedPoints').textContent = `-${meta.usedPoints.toLocaleString()} P`;
+        } else {
+            usedPtsRow.style.display = 'none';
+        }
+
+        const couponRow = document.getElementById('hodCouponRow');
+        if (meta.couponDiscount > 0) {
+            couponRow.style.display = 'flex';
+            document.getElementById('hodCouponInfo').textContent = meta.couponName
+                ? `-${meta.couponDiscount.toLocaleString()}원 (${meta.couponName})`
+                : `-${meta.couponDiscount.toLocaleString()}원`;
+        } else {
+            couponRow.style.display = 'none';
+        }
+
+        document.getElementById('hodTotalPrice').textContent = `${totalPrice.toLocaleString()}원`;
+
+        // 배송 정보 수정 영역 세팅
+        document.getElementById('hodCourierSelect').value = order.delivery_company || '';
+        document.getElementById('hodTrackingInput').value = order.tracking_number || '';
+        const statusSel = document.getElementById('hodStatusSelect');
+        if (statusSel) {
+            const stVal = order.status || 'pending';
+            const hasOption = Array.from(statusSel.options).some(opt => opt.value === stVal);
+            statusSel.value = hasOption ? stVal : 'pending';
+        }
+        updateDetailTrackingLookupLink(order.delivery_company || '', order.tracking_number || '');
+
+        // 발주 품목 테이블 렌더링
+        renderOrderDetailItemsTable(order, meta);
+
+        // 관리자 메모 세팅
+        document.getElementById('hodAdminMemoInput').value = meta.adminMemo || '';
+        document.getElementById('hodAdminMemoPrintText').textContent = meta.adminMemo || '작성된 메모 없음';
+        document.getElementById('hodAdminMemoSavedMsg').style.display = 'none';
+
+        modal.style.display = 'flex';
+
+        // 회원 프로필(주소/사업자번호/이메일/기관명) 비동기 보강 조회
+        if (meta.userId || order.customer_phone) {
+            try {
+                let profile = null;
+                if (meta.userId) {
+                    const { data } = await db.from('profiles').select('*').eq('id', meta.userId).maybeSingle();
+                    profile = data;
+                } else if (order.customer_phone) {
+                    const { data } = await db.from('profiles').select('*').eq('phone', order.customer_phone).limit(1);
+                    if (data && data.length > 0) profile = data[0];
+                }
+
+                if (currentDetailOrderId !== order.id) return;
+
+                if (profile) {
+                    const memberParts = [profile.user_type === 'business' ? '기업/기관 회원' : '개인 회원'];
+                    if (profile.biz_number) memberParts.push(`사업자: ${profile.biz_number}`);
+                    memberRow.style.display = 'flex';
+                    document.getElementById('hodMemberInfo').textContent = memberParts.join(' · ');
+
+                    if (!meta.org && profile.organization) {
+                        orgRow.style.display = 'flex';
+                        orgEl.innerHTML = `${escapeOrderHtml(profile.organization)} <span style="font-size:0.75rem; color:#64748b;">(회원정보)</span>`;
+                    }
+                    if (!meta.email && profile.email) {
+                        emailRow.style.display = 'flex';
+                        emailEl.textContent = profile.email;
+                    }
+                    if (!meta.address) {
+                        const profAddr = (profile.address || '').replace(/\|\|/g, ' ').trim();
+                        if (profAddr) {
+                            currentDetailResolvedAddress = profAddr;
+                            addressEl.innerHTML = `${escapeOrderHtml(profAddr)} <span style="display:inline-block; margin-left:6px; font-size:0.75rem; color:#0369a1; background:#e0f2fe; padding:1px 6px; border-radius:4px;">회원 프로필 주소</span>`;
+                        } else {
+                            addressEl.innerHTML = '<span style="color:#94a3b8;">주문 시점 주소 정보 없음</span>';
+                        }
+                    }
+                } else if (!meta.address) {
+                    addressEl.innerHTML = '<span style="color:#94a3b8;">주문 시점 주소 정보 없음 (비회원 이전 주문 또는 전화 발주)</span>';
+                }
+            } catch (profErr) {
+                if (currentDetailOrderId === order.id && !meta.address) {
+                    addressEl.innerHTML = '<span style="color:#94a3b8;">주소 정보를 불러올 수 없습니다.</span>';
+                }
+            }
+        } else if (!meta.address) {
+            addressEl.innerHTML = '<span style="color:#94a3b8;">주문 시점 주소 정보 없음</span>';
+        }
+    }
+
+    // 주문 상세 모달 이벤트 바인딩
+    const detailModal = document.getElementById('homepageOrderDetailModal');
+    if (detailModal) {
+        const closeDetailModal = () => {
+            detailModal.style.display = 'none';
+            currentDetailOrderId = null;
+        };
+
+        const closeBtn = document.getElementById('closeHomepageOrderDetailBtn');
+        const cancelBtn = document.getElementById('cancelHomepageOrderDetailBtn');
+        if (closeBtn) closeBtn.addEventListener('click', closeDetailModal);
+        if (cancelBtn) cancelBtn.addEventListener('click', closeDetailModal);
+        detailModal.addEventListener('click', (e) => {
+            if (e.target === detailModal) closeDetailModal();
+        });
+
+        const copyAddrBtn = document.getElementById('hodCopyAddressBtn');
+        if (copyAddrBtn) {
+            copyAddrBtn.addEventListener('click', () => {
+                copyTextWithFeedback(currentDetailResolvedAddress, copyAddrBtn, '<i class="fa-regular fa-copy"></i> 주소 복사');
+            });
+        }
+
+        const copyPhoneBtn = document.getElementById('hodCopyPhoneBtn');
+        if (copyPhoneBtn) {
+            copyPhoneBtn.addEventListener('click', () => {
+                const ph = currentDetailOrder ? (currentDetailOrder.customer_phone || '') : '';
+                copyTextWithFeedback(ph, copyPhoneBtn, '<i class="fa-regular fa-copy"></i>');
+            });
+        }
+
+        const copyRecipPhoneBtn = document.getElementById('hodCopyRecipientPhoneBtn');
+        if (copyRecipPhoneBtn) {
+            copyRecipPhoneBtn.addEventListener('click', () => {
+                const ph = currentDetailMeta ? (currentDetailMeta.recipientPhone || '') : '';
+                copyTextWithFeedback(ph, copyRecipPhoneBtn, '<i class="fa-regular fa-copy"></i>');
+            });
+        }
+
+        const copyShippingBtn = document.getElementById('hodCopyShippingBtn');
+        if (copyShippingBtn) {
+            copyShippingBtn.addEventListener('click', () => {
+                if (!currentDetailOrder || !currentDetailMeta) return;
+                const displayId = currentDetailOrder.id ? currentDetailOrder.id.toString().substring(0, 8).toUpperCase() : '';
+                const itemsText = (currentDetailMeta.items || [])
+                    .map(it => `${it.name || currentDetailOrder.product_name} x ${it.qty || 1}개`)
+                    .join(', ');
+                const recipLabel = currentDetailMeta.recipientName || currentDetailMeta.buyerName;
+                const recipPhoneLabel = currentDetailMeta.recipientPhone || currentDetailOrder.customer_phone || '-';
+                const lines = [
+                    `[주문번호 #${displayId}]`,
+                    `수령인: ${recipLabel}${currentDetailMeta.org ? ` (${currentDetailMeta.org})` : ''}`,
+                    `연락처: ${recipPhoneLabel}`,
+                    `배송지: ${currentDetailResolvedAddress || '미등록'}`,
+                    `발주품목: ${itemsText}`
+                ];
+                if (currentDetailMeta.isDifferentRecipient) {
+                    lines.push(`주문자(발주처): ${currentDetailMeta.buyerName} (${currentDetailOrder.customer_phone || '-'})`);
+                }
+                if (currentDetailMeta.customerMemo) {
+                    lines.push(`요청사항: ${currentDetailMeta.customerMemo}`);
+                }
+                copyTextWithFeedback(lines.join('\n'), copyShippingBtn, '<i class="fa-solid fa-clipboard-list" style="color:#3498db;"></i> 택배 발송정보 전체 복사');
+            });
+        }
+
+        const printBtn = document.getElementById('hodPrintBtn');
+        if (printBtn) {
+            printBtn.addEventListener('click', () => {
+                document.body.classList.add('printing-order-detail');
+                const cleanup = () => document.body.classList.remove('printing-order-detail');
+                window.addEventListener('afterprint', cleanup, { once: true });
+                window.print();
+                setTimeout(cleanup, 1000);
+            });
+        }
+
+        const saveDeliveryBtn = document.getElementById('hodSaveDeliveryBtn');
+        if (saveDeliveryBtn) {
+            saveDeliveryBtn.addEventListener('click', async () => {
+                if (!currentDetailOrder) return;
+                const orderId = currentDetailOrder.id;
+                const newCourier = document.getElementById('hodCourierSelect').value;
+                const newTracking = document.getElementById('hodTrackingInput').value.trim();
+                const newStatus = document.getElementById('hodStatusSelect').value;
+                const oldStatus = currentDetailOrder.status || 'pending';
+
+                saveDeliveryBtn.disabled = true;
+                saveDeliveryBtn.textContent = '저장중...';
+
+                try {
+                    const deliveryChanged =
+                        (newCourier !== (currentDetailOrder.delivery_company || '')) ||
+                        (newTracking !== (currentDetailOrder.tracking_number || ''));
+
+                    if (deliveryChanged) {
+                        const { error: delErr } = await db
+                            .from('orders')
+                            .update({
+                                delivery_company: newCourier,
+                                tracking_number: newTracking
+                            })
+                            .eq('id', orderId);
+                        if (delErr) throw delErr;
+                        currentDetailOrder.delivery_company = newCourier;
+                        currentDetailOrder.tracking_number = newTracking;
+                        updateDetailTrackingLookupLink(newCourier, newTracking);
+                    }
+
+                    if (newStatus !== oldStatus) {
+                        const updated = await updateHomepageOrderStatus(orderId, newStatus);
+                        if (updated) {
+                            currentDetailOrder.status = newStatus;
+                            const stStyle = getOrderStatusStyle(newStatus);
+                            const badge = document.getElementById('hodStatusBadge');
+                            badge.textContent = stStyle.text;
+                            badge.style.background = stStyle.bg;
+                            badge.style.color = stStyle.color;
+                        } else {
+                            document.getElementById('hodStatusSelect').value = oldStatus;
+                        }
+                    } else if (deliveryChanged) {
+                        alert('배송 정보(택배사/운송장 번호)가 저장되었습니다.');
+                        await fetchHomepageOrders(true);
+                    } else {
+                        alert('변경된 내용이 없습니다.');
+                    }
+                } catch (err) {
+                    alert('배송 정보 저장에 실패했습니다: ' + err.message);
+                } finally {
+                    saveDeliveryBtn.disabled = false;
+                    saveDeliveryBtn.textContent = '저장';
+                }
+            });
+        }
+
+        const saveMemoBtn = document.getElementById('hodSaveMemoBtn');
+        if (saveMemoBtn) {
+            saveMemoBtn.addEventListener('click', async () => {
+                if (!currentDetailOrder) return;
+                const memoInput = document.getElementById('hodAdminMemoInput');
+                const memoText = memoInput.value.trim();
+                const savedMsg = document.getElementById('hodAdminMemoSavedMsg');
+
+                saveMemoBtn.disabled = true;
+                saveMemoBtn.textContent = '저장중...';
+
+                try {
+                    const updatedCustomerName = upsertOrderTag(currentDetailOrder.customer_name, 'ADMIN_MEMO', memoText);
+                    let { error } = await db
+                        .from('orders')
+                        .update({
+                            admin_memo: memoText || null,
+                            customer_name: updatedCustomerName
+                        })
+                        .eq('id', currentDetailOrder.id);
+
+                    if (error) {
+                        const code = String(error.code || '');
+                        const msg = String(error.message || '').toLowerCase();
+                        if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
+                            const retry = await db
+                                .from('orders')
+                                .update({ customer_name: updatedCustomerName })
+                                .eq('id', currentDetailOrder.id);
+                            error = retry.error;
+                        }
+                    }
+
+                    if (error) throw error;
+
+                    currentDetailOrder.admin_memo = memoText || null;
+                    currentDetailOrder.customer_name = updatedCustomerName;
+                    document.getElementById('hodAdminMemoPrintText').textContent = memoText || '작성된 메모 없음';
+                    if (savedMsg) {
+                        savedMsg.style.display = 'inline-block';
+                        setTimeout(() => { savedMsg.style.display = 'none'; }, 2500);
+                    }
+                    await fetchHomepageOrders(true);
+                } catch (err) {
+                    alert('관리자 메모 저장에 실패했습니다: ' + err.message);
+                } finally {
+                    saveMemoBtn.disabled = false;
+                    saveMemoBtn.textContent = '메모 저장';
+                }
+            });
+        }
+    }
+
     // 통계 탭에서 펜 아이콘 클릭 시 이동 처리 전역 함수
     window.goToHomepageOrder = function(orderId) {
         switchAdminTab('tab-homepage-orders');
@@ -6663,6 +7436,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.updateHomepageOrderStatus = updateHomepageOrderStatus;
     window.updateHomepageOrderTracking = updateHomepageOrderTracking;
     window.updateHomepageOrderCourier = updateHomepageOrderCourier;
+    window.openHomepageOrderDetail = openHomepageOrderDetail;
 
     // 이벤트 리스너 바인딩
     const homepageOrderStatusFilter = document.getElementById('homepageOrderStatusFilter');

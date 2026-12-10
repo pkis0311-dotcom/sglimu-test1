@@ -257,7 +257,7 @@ Deno.serve(async (req) => {
     // 2. 기존 주문 정보 조회
     const { data: order, error: fetchErr } = await supabase
       .from('orders')
-      .select('status, customer_name, product_name')
+      .select('*')
       .eq('id', numericMoid)
       .single()
 
@@ -277,15 +277,22 @@ Deno.serve(async (req) => {
       const finalTid = approvalResData.TID || txTid || ''
       const updateData: Record<string, any> = { status: '준비중' }
       if (finalTid) {
+        updateData.tid = finalTid
         if (order.customer_name && !order.customer_name.includes('||TID:')) {
           updateData.customer_name = `${order.customer_name}||TID:${finalTid}`
         }
       }
 
-      const { error: dbError } = await supabase
+      let { error: dbError } = await supabase
         .from('orders')
         .update(updateData)
         .eq('id', numericMoid)
+
+      if (dbError && (dbError.code === 'PGRST204' || dbError.code === '42703' || String(dbError.message || '').toLowerCase().includes('schema cache'))) {
+        delete updateData.tid
+        const retry = await supabase.from('orders').update(updateData).eq('id', numericMoid)
+        dbError = retry.error
+      }
 
       if (dbError) {
         console.error('주문 데이터베이스 업데이트 실패:', dbError)
@@ -294,35 +301,36 @@ Deno.serve(async (req) => {
 
         // 5. 이미 차감되지 않았고 메타데이터가 존재할 경우 재고 차감 실행
         if (!isAlreadyDeducted) {
-          const parts = order.customer_name ? order.customer_name.split('||') : []
-          if (parts.length > 3) {
-            const itemsJson = parts[3]
-            try {
-              const items = JSON.parse(itemsJson)
-              if (Array.isArray(items)) {
-                for (const item of items) {
-                  const pid = item.id
-                  const qty = parseInt(item.qty) || 0
-                  const pName = item.name || order.product_name
+          let items: any[] | null = Array.isArray((order as any).items) ? (order as any).items : null
+          if (!items) {
+            const parts = order.customer_name ? order.customer_name.split('||') : []
+            if (parts.length > 3) {
+              try {
+                items = JSON.parse(parts[3])
+              } catch (jsonErr) {
+                console.error('주문 품목 메타데이터 파싱 중 오류:', jsonErr)
+              }
+            }
+          }
+          if (Array.isArray(items)) {
+            for (const item of items) {
+              const pid = item.id
+              const qty = parseInt(item.qty) || 0
+              const pName = item.name || order.product_name
 
-                  if (pid && qty > 0) {
-                    // inventory_logs 삽입 (트리거가 products 테이블 stock을 자동으로 차감함)
-                    const { error: logErr } = await supabase.from('inventory_logs').insert([{
-                      product_id: pid,
-                      change_amount: -qty,
-                      reason: `[${pName}] 홈페이지 주문 결제완료 출고 (주문번호: #${numericMoid})`,
-                      manager_name: '시스템(NICEPAY)'
-                    }])
-                    if (logErr) {
-                      console.error(`재고 로그 생성 실패 (제품 ID: ${pid}):`, logErr)
-                    } else {
-                      console.log(`제품 ID ${pid} 재고 차감 및 로그 생성 완료`)
-                    }
-                  }
+              if (pid && qty > 0) {
+                const { error: logErr } = await supabase.from('inventory_logs').insert([{
+                  product_id: pid,
+                  change_amount: -qty,
+                  reason: `[${pName}] 홈페이지 주문 결제완료 출고 (주문번호: #${numericMoid})`,
+                  manager_name: '시스템(NICEPAY)'
+                }])
+                if (logErr) {
+                  console.error(`재고 로그 생성 실패 (제품 ID: ${pid}):`, logErr)
+                } else {
+                  console.log(`제품 ID ${pid} 재고 차감 및 로그 생성 완료`)
                 }
               }
-            } catch (jsonErr) {
-              console.error('주문 품목 메타데이터 파싱 중 오류:', jsonErr)
             }
           }
         } else {
@@ -330,12 +338,13 @@ Deno.serve(async (req) => {
         }
 
         // 6. 사용 포인트 차감 처리 (아직 차감되지 않은 경우)
-        if (order.customer_name && order.customer_name.includes('||USED_POINTS:') && !order.customer_name.includes('||PTS_DEDUCTED')) {
+        const hasUsedPts = (Number((order as any).used_points) > 0) || (order.customer_name && order.customer_name.includes('||USED_POINTS:'))
+        if (hasUsedPts && !(order.customer_name && order.customer_name.includes('||PTS_DEDUCTED'))) {
           try {
-            const mPts = order.customer_name.match(/\|\|USED_POINTS:(\d+)/)
-            const mUid = order.customer_name.match(/\|\|USER_ID:([^|]+)/)
-            const usedPts = mPts ? parseInt(mPts[1], 10) : 0
-            const uid = mUid ? mUid[1] : ''
+            const mPts = order.customer_name ? order.customer_name.match(/\|\|USED_POINTS:(\d+)/) : null
+            const mUid = order.customer_name ? order.customer_name.match(/\|\|USER_ID:([^|]+)/) : null
+            const usedPts = Number((order as any).used_points) > 0 ? Number((order as any).used_points) : (mPts ? parseInt(mPts[1], 10) : 0)
+            const uid = (order as any).user_id || (mUid ? mUid[1] : '')
 
             if (usedPts > 0 && uid) {
               const { data: configData } = await supabase.from('site_configs').select('value').eq('key', 'user_points').single()

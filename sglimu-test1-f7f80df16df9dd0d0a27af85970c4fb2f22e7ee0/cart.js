@@ -376,10 +376,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                             if (!currentName.includes('||TID:')) {
                                 currentName += `||TID:${tid}`;
                             }
+                            updateObj.tid = tid;
                         }
                         updateObj.customer_name = currentName;
 
-                        await window.supabase.from('orders').update(updateObj).eq('id', numId);
+                        const { error: updErr } = await window.supabase.from('orders').update(updateObj).eq('id', numId);
+                        if (updErr && (updErr.code === 'PGRST204' || updErr.code === '42703' || String(updErr.message || '').toLowerCase().includes('schema cache'))) {
+                            const legacyUpd = { status: '준비중', customer_name: currentName };
+                            await window.supabase.from('orders').update(legacyUpd).eq('id', numId);
+                        }
                         console.log('Order status, TID & point deduction updated successfully via client JS:', tid);
                     }
                 } catch (err) {
@@ -461,6 +466,22 @@ document.addEventListener('DOMContentLoaded', async () => {
                             <label>소속 기관 / 학교명</label>
                             <input type="text" id="checkoutOrg" class="auth-input" placeholder="예: 시립도서관">
                         </div>
+                        <div class="auth-form-group" style="margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
+                            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; font-weight: 600; color: #1e293b; font-size: 0.9rem;">
+                                <input type="checkbox" id="checkoutSameAsOrderer" checked style="width: 16px; height: 16px; cursor: pointer;">
+                                <span>수령인이 주문자와 동일합니다 (학교/기관 대리 발주 시 해제)</span>
+                            </label>
+                        </div>
+                        <div id="checkoutRecipientFields" style="display: none; padding: 12px; margin-bottom: 14px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px;">
+                            <div class="auth-form-group" style="margin-bottom: 10px;">
+                                <label>수령인 이름 (받는 분) *</label>
+                                <input type="text" id="checkoutRecipientName" class="auth-input" placeholder="예: 김사서 선생님 / 도서관 행정실">
+                            </div>
+                            <div class="auth-form-group" style="margin-bottom: 0;">
+                                <label>수령인 연락처 *</label>
+                                <input type="tel" id="checkoutRecipientPhone" class="auth-input" placeholder="010-0000-0000">
+                            </div>
+                        </div>
                         <div class="auth-form-group">
                             <label>배송지 주소 *</label>
                             <div style="display: flex; gap: 8px; margin-bottom: 8px;">
@@ -468,6 +489,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 <button type="button" id="btnSearchAddressCheckout" class="auth-submit-btn" style="width: auto; margin-top: 0; padding: 0 15px; font-size: 0.85rem; white-space: nowrap;">주소 검색</button>
                             </div>
                             <input type="text" id="checkoutAddressDetail" class="auth-input" placeholder="상세 주소를 입력하세요" required>
+                        </div>
+                        <div class="auth-form-group">
+                            <label>배송 요청사항 / 비고 (선택)</label>
+                            <input type="text" id="checkoutMemo" class="auth-input" placeholder="예: 문 앞 배송, 부재 시 행정실 연락, 세금계산서 발행 요청 등">
                         </div>
                         <div class="payment-method-container">
                             <label>결제 수단 *</label>
@@ -553,6 +578,39 @@ document.addEventListener('DOMContentLoaded', async () => {
     const closeCheckoutBtn = document.getElementById('closeCheckoutBtn');
     const checkoutForm = document.getElementById('checkoutForm');
     const checkoutMsg = document.getElementById('checkoutMsg');
+    const sameAsOrdererChk = document.getElementById('checkoutSameAsOrderer');
+    const recipientFieldsBox = document.getElementById('checkoutRecipientFields');
+    const recipientNameInput = document.getElementById('checkoutRecipientName');
+    const recipientPhoneInput = document.getElementById('checkoutRecipientPhone');
+
+    function resetRecipientFields() {
+        if (sameAsOrdererChk) sameAsOrdererChk.checked = true;
+        if (recipientFieldsBox) recipientFieldsBox.style.display = 'none';
+        if (recipientNameInput) {
+            recipientNameInput.value = '';
+            recipientNameInput.required = false;
+        }
+        if (recipientPhoneInput) {
+            recipientPhoneInput.value = '';
+            recipientPhoneInput.required = false;
+        }
+    }
+    window.resetCheckoutRecipientFields = resetRecipientFields;
+
+    if (sameAsOrdererChk) {
+        sameAsOrdererChk.addEventListener('change', () => {
+            const isSame = sameAsOrdererChk.checked;
+            if (recipientFieldsBox) recipientFieldsBox.style.display = isSame ? 'none' : 'block';
+            if (recipientNameInput) {
+                recipientNameInput.required = !isSame;
+                if (isSame) recipientNameInput.value = '';
+            }
+            if (recipientPhoneInput) {
+                recipientPhoneInput.required = !isSame;
+                if (isSame) recipientPhoneInput.value = '';
+            }
+        });
+    }
 
     // 결제 수단 선택 이벤트 바인딩
     const paymentMethodOptions = document.getElementById('paymentMethodOptions');
@@ -624,6 +682,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             // 모달 초기화
             if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
+            if (typeof window.resetCheckoutRecipientFields === 'function') window.resetCheckoutRecipientFields();
+            if (document.getElementById('checkoutMemo')) document.getElementById('checkoutMemo').value = '';
             if (checkoutMsg) {
                 checkoutMsg.className = 'auth-message';
                 checkoutMsg.style.display = 'none';
@@ -704,6 +764,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const addressBase = document.getElementById('checkoutAddress').value.trim();
                 const addressDetail = document.getElementById('checkoutAddressDetail').value.trim();
                 const address = addressDetail ? `${addressBase}||${addressDetail}` : addressBase;
+                const fullAddressText = addressDetail ? `${addressBase} ${addressDetail}`.trim() : addressBase;
+                const orderMemo = (document.getElementById('checkoutMemo')?.value || '').trim();
+                const sameAsOrderer = document.getElementById('checkoutSameAsOrderer')?.checked !== false;
+                const recipientName = sameAsOrderer ? name : (document.getElementById('checkoutRecipientName')?.value.trim() || '');
+                const recipientPhone = sameAsOrderer ? phone : (document.getElementById('checkoutRecipientPhone')?.value.trim() || '');
+                if (!sameAsOrderer && (!recipientName || !recipientPhone)) {
+                    throw new Error('수령인 이름과 연락처를 모두 입력해 주세요.');
+                }
                 
                 // 선택된 결제수단 가져오기 (디폴트는 CARD)
                 const paymentMethodEl = document.querySelector('input[name="paymentMethod"]:checked');
@@ -731,6 +799,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const MIN_BENEFIT_ORDER_AMOUNT = 30000;
                 let usedPoints = 0;
                 let couponDiscount = 0;
+                let couponName = '';
 
                 if (rawTotalPrice >= MIN_BENEFIT_ORDER_AMOUNT) {
                     usedPoints = parseInt(document.getElementById('checkoutPointInput')?.value || '0', 10) || 0;
@@ -738,6 +807,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (couponSel && couponSel.value) {
                         const opt = couponSel.options[couponSel.selectedIndex];
                         couponDiscount = parseInt(opt.dataset.discount || '0', 10) || 0;
+                        couponName = (opt.textContent || '').trim();
                     }
                 }
 
@@ -771,25 +841,74 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const totalPrice = Math.max(0, rawTotalPrice - usedPoints - couponDiscount);
 
-                // DB에 기록할 품목 JSON
-                const itemsJson = JSON.stringify(cart.map(x => ({ id: x.productId, name: x.name, qty: x.qty })));
+                // DB에 기록할 품목 JSON (단가 포함)
+                const parsedItemsForDb = cart.map(x => ({ id: x.productId || null, name: x.name, qty: x.qty, price: x.price }));
+                const itemsJson = JSON.stringify(parsedItemsForDb);
+
+                const buildOrderCustomerName = (method, ptsDeducted, uid) => {
+                    const safeName = (name || '').replace(/\|\|/g, ' ').trim();
+                    const safeOrg = (org || '').replace(/\|\|/g, ' ').trim();
+                    let meta = `${safeName}||${method}||${safeOrg}||${itemsJson}`;
+                    if (address) meta += `||ADDR:${encodeURIComponent(address)}`;
+                    if (email) meta += `||EMAIL:${encodeURIComponent(email)}`;
+                    meta += `||RAW_TOTAL:${rawTotalPrice}`;
+                    if (couponDiscount > 0) {
+                        meta += `||COUPON_DISC:${couponDiscount}`;
+                        if (couponName) meta += `||COUPON_NAME:${encodeURIComponent(couponName)}`;
+                    }
+                    if (!sameAsOrderer) {
+                        meta += `||RECIP_NAME:${encodeURIComponent(recipientName)}`;
+                        meta += `||RECIP_PHONE:${encodeURIComponent(recipientPhone)}`;
+                    }
+                    if (orderMemo) meta += `||MEMO:${encodeURIComponent(orderMemo)}`;
+                    if (usedPoints > 0) meta += `||USED_POINTS:${usedPoints}`;
+                    if (uid) meta += `||USER_ID:${uid}`;
+                    if (ptsDeducted) meta += '||PTS_DEDUCTED';
+                    return meta;
+                };
+
+                const insertOrderWithSchemaFallback = async (method, ptsDeducted, uid, finalAmt, statusStr) => {
+                    const legacyRow = {
+                        customer_name: buildOrderCustomerName(method, ptsDeducted, uid),
+                        customer_phone: phone,
+                        product_name: orderProductName,
+                        quantity: totalQuantity,
+                        total_price: finalAmt,
+                        status: statusStr
+                    };
+                    const normalizedRow = {
+                        ...legacyRow,
+                        user_id: uid || null,
+                        customer_email: email || null,
+                        organization: org || null,
+                        recipient_name: recipientName || name,
+                        recipient_phone: recipientPhone || phone,
+                        address: fullAddressText || null,
+                        payment_method: method,
+                        items: parsedItemsForDb,
+                        raw_total_price: rawTotalPrice,
+                        used_points: usedPoints,
+                        coupon_discount: couponDiscount,
+                        coupon_name: couponName || null,
+                        customer_memo: orderMemo || null
+                    };
+                    let res = await window.supabase.from('orders').insert([normalizedRow]).select();
+                    if (res.error) {
+                        const code = String(res.error.code || '');
+                        const msg = String(res.error.message || '').toLowerCase();
+                        if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
+                            res = await window.supabase.from('orders').insert([legacyRow]).select();
+                        }
+                    }
+                    return res;
+                };
 
                 // 0. 전액 포인트/할인 결제 분기 (PG/무통장 불필요)
                 if (totalPrice === 0) {
                     const { data: { user } } = await window.supabase.auth.getUser();
                     const uid = user ? user.id : '';
-                    const dbCustomerNameZero = `${name}||POINT||${org}||${itemsJson}${usedPoints > 0 ? `||USED_POINTS:${usedPoints}||USER_ID:${uid}||PTS_DEDUCTED` : ''}`;
 
-                    const { data: orderData, error: orderError } = await window.supabase.from('orders').insert([
-                        {
-                            customer_name: dbCustomerNameZero,
-                            customer_phone: phone,
-                            product_name: orderProductName,
-                            quantity: totalQuantity,
-                            total_price: 0,
-                            status: '준비중'
-                        }
-                    ]).select();
+                    const { data: orderData, error: orderError } = await insertOrderWithSchemaFallback('POINT', usedPoints > 0, uid, 0, '준비중');
 
                     if (orderError) throw orderError;
                     if (!orderData || orderData.length === 0) {
@@ -852,19 +971,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (paymentMethod === 'DIRECT_BANK') {
                     const { data: { user } } = await window.supabase.auth.getUser();
                     const uid = user ? user.id : '';
-                    const dbCustomerNameBank = `${name}||${paymentMethod}||${org}||${itemsJson}${usedPoints > 0 ? `||USED_POINTS:${usedPoints}||USER_ID:${uid}||PTS_DEDUCTED` : ''}`;
 
                     // 무통장입금 주문 등록 (상태: pending - 결제대기)
-                    const { data: orderData, error: orderError } = await window.supabase.from('orders').insert([
-                        {
-                            customer_name: dbCustomerNameBank,
-                            customer_phone: phone,
-                            product_name: orderProductName,
-                            quantity: totalQuantity,
-                            total_price: totalPrice,
-                            status: 'pending' // 결제대기
-                        }
-                    ]).select();
+                    const { data: orderData, error: orderError } = await insertOrderWithSchemaFallback(paymentMethod, usedPoints > 0, uid, totalPrice, 'pending');
 
                     if (orderError) throw orderError;
                     if (!orderData || orderData.length === 0) {
@@ -935,19 +1044,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const { data: { user } } = await window.supabase.auth.getUser();
                 const uid = user ? user.id : '';
-                const dbCustomerNamePg = `${name}||${paymentMethod}||${org}||${itemsJson}${usedPoints > 0 ? `||USED_POINTS:${usedPoints}||USER_ID:${uid}` : ''}`;
 
                 // Supabase orders 테이블에 주문 추가 (상태: pending)
-                const { data: orderData, error: orderError } = await window.supabase.from('orders').insert([
-                    {
-                        customer_name: dbCustomerNamePg,
-                        customer_phone: phone,
-                        product_name: orderProductName,
-                        quantity: totalQuantity,
-                        total_price: totalPrice,
-                        status: 'pending' // 결제대기
-                    }
-                ]).select();
+                const { data: orderData, error: orderError } = await insertOrderWithSchemaFallback(paymentMethod, false, uid, totalPrice, 'pending');
 
                 if (orderError) throw orderError;
                 if (!orderData || orderData.length === 0) {
@@ -1489,6 +1588,8 @@ window.openCheckoutModal = function(items) {
     const summaryEl = document.getElementById('checkoutProductSummary');
     if (summaryEl) summaryEl.innerText = summaryText;
 
+    if (typeof window.resetCheckoutRecipientFields === 'function') window.resetCheckoutRecipientFields();
+    if (document.getElementById('checkoutMemo')) document.getElementById('checkoutMemo').value = '';
     if (checkoutMsg) {
         checkoutMsg.className = 'auth-message';
         checkoutMsg.style.display = 'none';
@@ -1557,6 +1658,8 @@ window.buyNowDirect = async function(item) {
     if (summaryEl) summaryEl.innerText = summaryText;
     
     if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
+    if (typeof window.resetCheckoutRecipientFields === 'function') window.resetCheckoutRecipientFields();
+    if (document.getElementById('checkoutMemo')) document.getElementById('checkoutMemo').value = '';
     if (checkoutMsg) {
         checkoutMsg.className = 'auth-message';
         checkoutMsg.style.display = 'none';

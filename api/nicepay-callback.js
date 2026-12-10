@@ -163,35 +163,51 @@ export default async function handler(req, res) {
         updatedName += `||TID:${finalTid}`;
       }
 
-      await supabaseRequest(`orders?id=eq.${numericMoid}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          status: '준비중',
-          customer_name: updatedName
-        })
-      });
+      const patchPayload = {
+        status: '준비중',
+        customer_name: updatedName
+      };
+      if (finalTid) patchPayload.tid = finalTid;
+
+      try {
+        await supabaseRequest(`orders?id=eq.${numericMoid}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patchPayload)
+        });
+      } catch (patchErr) {
+        await supabaseRequest(`orders?id=eq.${numericMoid}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: '준비중',
+            customer_name: updatedName
+          })
+        });
+      }
       console.log(`[Order #${numericMoid}] 상태 '준비중' 및 TID '${finalTid}' 저장 성공!`);
 
-      // 재고 차감 처리
+      // 재고 차감 처리 (정규화된 items 컬럼 우선, 레거시 customer_name 폴백)
       try {
         const existingLogs = await supabaseRequest(`inventory_logs?reason=like.*%23${numericMoid}*&select=id`);
         if (!existingLogs || existingLogs.length === 0) {
-          const parts = updatedName.split('||');
-          if (parts.length > 3) {
-            const items = JSON.parse(parts[3]);
-            if (Array.isArray(items)) {
-              for (const item of items) {
-                if (item.id && item.qty > 0) {
-                  await supabaseRequest('inventory_logs', {
-                    method: 'POST',
-                    body: JSON.stringify([{
-                      product_id: item.id,
-                      change_amount: -parseInt(item.qty, 10),
-                      reason: `[${item.name || order.product_name}] 홈페이지 주문 결제완료 출고 (주문번호: #${numericMoid})`,
-                      manager_name: '시스템(NICEPAY-VERCEL)'
-                    }])
-                  });
-                }
+          let items = Array.isArray(order.items) ? order.items : null;
+          if (!items) {
+            const parts = updatedName.split('||');
+            if (parts.length > 3) {
+              items = JSON.parse(parts[3]);
+            }
+          }
+          if (Array.isArray(items)) {
+            for (const item of items) {
+              if (item.id && item.qty > 0) {
+                await supabaseRequest('inventory_logs', {
+                  method: 'POST',
+                  body: JSON.stringify([{
+                    product_id: item.id,
+                    change_amount: -parseInt(item.qty, 10),
+                    reason: `[${item.name || order.product_name}] 홈페이지 주문 결제완료 출고 (주문번호: #${numericMoid})`,
+                    manager_name: '시스템(NICEPAY-VERCEL)'
+                  }])
+                });
               }
             }
           }
@@ -201,12 +217,13 @@ export default async function handler(req, res) {
       }
 
       // 포인트 차감 처리
-      if (updatedName.includes('||USED_POINTS:') && !updatedName.includes('||PTS_DEDUCTED')) {
+      const hasUsedPts = (Number(order.used_points) > 0) || updatedName.includes('||USED_POINTS:');
+      if (hasUsedPts && !updatedName.includes('||PTS_DEDUCTED')) {
         try {
           const mPts = updatedName.match(/\|\|USED_POINTS:(\d+)/);
           const mUid = updatedName.match(/\|\|USER_ID:([^|]+)/);
-          const usedPts = mPts ? parseInt(mPts[1], 10) : 0;
-          const uid = mUid ? mUid[1] : '';
+          const usedPts = Number(order.used_points) > 0 ? Number(order.used_points) : (mPts ? parseInt(mPts[1], 10) : 0);
+          const uid = order.user_id || (mUid ? mUid[1] : '');
 
           if (usedPts > 0 && uid) {
             const configData = await supabaseRequest('site_configs?key=eq.user_points&select=value');
