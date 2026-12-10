@@ -6527,7 +6527,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const oldStatus = order.status || 'pending';
 
-            // PG 결제 자동 취소 처리 (상태를 '취소'로 변경하는 경우)
+            // PG 결제 자동 취소/환불 처리 (상태를 '취소'로 변경하는 경우)
+            const payMethod = order.payment_method || (order.customer_name ? (order.customer_name.split('||')[1] || '') : '');
+            const isBankPay = (payMethod === 'BANK');
+            const isOnlinePay = (payMethod === 'CARD' || payMethod === 'BANK' || payMethod === 'CELLPHONE');
+
             let pgCancelledNotice = '';
             let orderTid = order.tid || null;
             if (!orderTid && order.customer_name && order.customer_name.includes('||TID:')) {
@@ -6536,19 +6540,25 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (newStatus === '취소' && orderTid && (order.total_price > 0)) {
-                if (confirm('해당 주문은 나이스페이 온라인 결제 건(TID: ' + orderTid + ')입니다.\n나이스페이 PG사 결제 승인도 함께 자동으로 취소하시겠습니까?')) {
+                const pgConfirmMsg = isBankPay
+                    ? '해당 주문은 실시간 계좌이체 결제 건(TID: ' + orderTid + ')입니다.\n나이스페이 PG사 계좌이체 자동 환불도 함께 실행하시겠습니까?'
+                    : '해당 주문은 나이스페이 온라인 결제 건(TID: ' + orderTid + ')입니다.\n나이스페이 PG사 결제 승인도 함께 자동으로 취소하시겠습니까?';
+
+                if (confirm(pgConfirmMsg)) {
                     try {
                         let cancelResult = null;
+                        const cancelPayload = {
+                            tid: orderTid,
+                            orderId: order.id,
+                            cancelAmt: order.total_price,
+                            cancelMsg: '관리자 주문 상태 취소 승인',
+                            payMethod: payMethod
+                        };
                         try {
                             const cRes = await fetch('/api/nicepay-cancel', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    tid: orderTid,
-                                    orderId: order.id,
-                                    cancelAmt: order.total_price,
-                                    cancelMsg: '관리자 주문 상태 취소 승인'
-                                })
+                                body: JSON.stringify(cancelPayload)
                             });
                             if (cRes.ok) cancelResult = await cRes.json();
                         } catch (e1) {}
@@ -6558,25 +6568,30 @@ document.addEventListener('DOMContentLoaded', () => {
                                 const edgeRes = await fetch('https://xxvfgnoffomrhtxitqkj.supabase.co/functions/v1/nicepay-callback?action=cancel', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({
-                                        tid: orderTid,
-                                        orderId: order.id,
-                                        cancelAmt: order.total_price,
-                                        cancelMsg: '관리자 주문 상태 취소 승인'
-                                    })
+                                    body: JSON.stringify(cancelPayload)
                                 });
                                 if (edgeRes.ok) cancelResult = await edgeRes.json();
                             } catch (e2) {}
                         }
 
-                        if (cancelResult && (cancelResult.success || cancelResult.resultCode === '2001' || cancelResult.resultCode === '2211' || cancelResult.resultCode === '0000' || cancelResult.isAlreadyCancelled || (cancelResult.resultMsg && cancelResult.resultMsg.includes('이미 취소')))) {
-                            pgCancelledNotice = '\n(나이스페이 결제 승인이 PG사에서 정상 취소되었습니다.)';
+                        if (cancelResult && (cancelResult.success || cancelResult.resultCode === '2001' || cancelResult.resultCode === '2211' || cancelResult.resultCode === '0000' || cancelResult.resultCode === '2012' || cancelResult.resultCode === '2212' || cancelResult.isAlreadyCancelled || (cancelResult.resultMsg && (cancelResult.resultMsg.includes('이미 취소') || cancelResult.resultMsg.includes('이미 환불'))))) {
+                            pgCancelledNotice = isBankPay
+                                ? '\n(나이스페이 실시간 계좌이체 자동 환불 요청이 정상 처리되었습니다.)'
+                                : '\n(나이스페이 결제 승인이 PG사에서 정상 취소되었습니다.)';
                         } else {
-                            alert('나이스페이 결제 취소 요청 결과: ' + (cancelResult ? (cancelResult.resultMsg || cancelResult.resultCode) : '통신 실패') + '\n주문 상태 변경은 계속 진행되나, 나이스페이 관리자 페이지에서 승인 취소 여부를 확인해 주세요.');
+                            alert('나이스페이 결제 취소/환불 요청 결과: ' + (cancelResult ? (cancelResult.resultMsg || cancelResult.resultCode) : '통신 실패') + '\n주문 상태 변경은 계속 진행되나, 나이스페이 관리자 페이지에서 취소/환불 여부를 확인해 주세요.');
                         }
                     } catch (pgErr) {
                         console.error('관리자 PG 취소 통신 오류:', pgErr);
                     }
+                }
+            } else if (newStatus === '취소' && !orderTid && isOnlinePay && (order.total_price > 0)) {
+                const noTidMsg = isBankPay
+                    ? '해당 주문은 실시간 계좌이체 건이지만 거래식별번호(TID)가 저장되어 있지 않아 자동 환불을 실행할 수 없습니다.\n(상세 모달에서 TID를 등록한 뒤 취소하거나 나이스페이 관리자에서 직접 환불해야 합니다.)\n\n주문 상태만 취소로 변경하시겠습니까?'
+                    : '해당 주문은 온라인 결제 건이지만 거래식별번호(TID)가 저장되어 있지 않아 PG 자동 취소를 실행할 수 없습니다.\n\n주문 상태만 취소로 변경하시겠습니까?';
+                if (!confirm(noTidMsg)) {
+                    applyHomepageOrderFilters();
+                    return false;
                 }
             }
 
@@ -7239,16 +7254,22 @@ document.addEventListener('DOMContentLoaded', () => {
         // 결제 정보
         document.getElementById('hodPayMethod').textContent = meta.payMethodLabel;
 
+        const isOnlinePay = meta.payMethodCode === 'CARD' || meta.payMethodCode === 'BANK';
         const tidRow = document.getElementById('hodTidRow');
+        const tidEl = document.getElementById('hodTid');
         if (meta.tid) {
             tidRow.style.display = 'flex';
-            document.getElementById('hodTid').textContent = meta.tid;
+            tidEl.textContent = meta.tid;
+            tidEl.style.color = '#475569';
+        } else if (isOnlinePay) {
+            tidRow.style.display = 'flex';
+            tidEl.textContent = '미등록 (자동환불 시 우측 연필 아이콘으로 입력 필요)';
+            tidEl.style.color = '#dc2626';
         } else {
             tidRow.style.display = 'none';
         }
 
         const isPaid = order.status !== 'pending' && order.status !== '결제대기' && order.status !== 'cancel' && order.status !== '취소';
-        const isOnlinePay = meta.payMethodCode === 'CARD' || meta.payMethodCode === 'BANK';
         const receiptBtn = document.getElementById('hodReceiptBtn');
         if (receiptBtn) {
             if (meta.tid || isPaid || isOnlinePay) {
@@ -7401,6 +7422,56 @@ document.addEventListener('DOMContentLoaded', () => {
             copyRecipPhoneBtn.addEventListener('click', () => {
                 const ph = currentDetailMeta ? (currentDetailMeta.recipientPhone || '') : '';
                 copyTextWithFeedback(ph, copyRecipPhoneBtn, '<i class="fa-regular fa-copy"></i>');
+            });
+        }
+
+        const editTidBtn = document.getElementById('hodEditTidBtn');
+        if (editTidBtn) {
+            editTidBtn.addEventListener('click', async () => {
+                if (!currentDetailOrder || !currentDetailMeta) return;
+                const inputTid = prompt('나이스페이 관리자 페이지에서 확인한 거래번호(TID)를 입력하세요.', currentDetailMeta.tid || '');
+                if (inputTid === null) return;
+                const trimmedTid = inputTid.trim();
+                try {
+                    const updatedCustomerName = upsertOrderTag(currentDetailOrder.customer_name, 'TID', trimmedTid);
+                    let { error } = await db
+                        .from('orders')
+                        .update({
+                            tid: trimmedTid || null,
+                            customer_name: updatedCustomerName
+                        })
+                        .eq('id', currentDetailOrder.id);
+
+                    if (error) {
+                        const code = String(error.code || '');
+                        const msg = String(error.message || '').toLowerCase();
+                        if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
+                            const retry = await db
+                                .from('orders')
+                                .update({ customer_name: updatedCustomerName })
+                                .eq('id', currentDetailOrder.id);
+                            error = retry.error;
+                        }
+                    }
+
+                    if (error) throw error;
+
+                    currentDetailOrder.tid = trimmedTid || null;
+                    currentDetailOrder.customer_name = updatedCustomerName;
+                    currentDetailMeta.tid = trimmedTid;
+                    const tidEl = document.getElementById('hodTid');
+                    if (trimmedTid) {
+                        tidEl.textContent = trimmedTid;
+                        tidEl.style.color = '#475569';
+                    } else {
+                        tidEl.textContent = '미등록 (자동환불 시 우측 연필 아이콘으로 입력 필요)';
+                        tidEl.style.color = '#dc2626';
+                    }
+                    alert('거래번호(TID)가 저장되었습니다.');
+                    await fetchHomepageOrders(true);
+                } catch (err) {
+                    alert('TID 저장에 실패했습니다: ' + err.message);
+                }
             });
         }
 

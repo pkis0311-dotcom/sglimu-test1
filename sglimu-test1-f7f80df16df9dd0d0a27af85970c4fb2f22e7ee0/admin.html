@@ -1811,7 +1811,10 @@
                             </div>
                             <div class="hod-info-row" id="hodTidRow" style="display:none;">
                                 <span class="hod-label">PG 거래번호(TID)</span>
-                                <span class="hod-value" id="hodTid" style="font-family:monospace; font-size:0.82rem; color:#475569; word-break:break-all;">-</span>
+                                <span class="hod-value" style="display:inline-flex; align-items:center; gap:6px; justify-content:flex-end; flex-wrap:wrap;">
+                                    <span id="hodTid" style="font-family:monospace; font-size:0.82rem; color:#475569; word-break:break-all;">-</span>
+                                    <button type="button" id="hodEditTidBtn" class="hod-icon-btn hod-no-print" title="거래번호(TID) 직접 입력/수정"><i class="fa-solid fa-pen"></i></button>
+                                </span>
                             </div>
                             <div class="hod-info-row" id="hodRawTotalRow" style="display:none;">
                                 <span class="hod-label">상품 주문 금액</span>

@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
 
     try {
       const body = await req.json()
-      const { tid, orderId, cancelAmt, cancelMsg } = body
+      const { tid, orderId, cancelAmt, cancelMsg, payMethod } = body
       if (!tid) {
         return new Response(JSON.stringify({ success: false, message: 'TID가 누락되었습니다.' }), {
           status: 400,
@@ -85,15 +85,15 @@ Deno.serve(async (req) => {
         }
       }
 
-      const resultCode = String(resData.ResultCode || '')
-      const resultMsg = String(resData.ResultMsg || '')
+      const resultCode = String(resData.ResultCode || resData.ErrorCD || '')
+      const resultMsg = String(resData.ResultMsg || resData.ErrorMsg || '')
       const isSuccess = (resultCode === '2001' || resultCode === '2211' || resultCode === '0000')
-      const isAlreadyCancelled = resultMsg.includes('이미 취소') || resultCode === '2012'
+      const isAlreadyCancelled = resultMsg.includes('이미 취소') || resultMsg.includes('이미 환불') || resultCode === '2012' || resultCode === '2212'
 
       return new Response(JSON.stringify({
         success: isSuccess || isAlreadyCancelled,
         resultCode: resultCode,
-        resultMsg: resultMsg || (isSuccess ? '취소 성공' : '취소 응답'),
+        resultMsg: resultMsg || (isSuccess ? (payMethod === 'BANK' ? '계좌이체 환불 성공' : '취소 성공') : '취소 응답'),
         isAlreadyCancelled: isAlreadyCancelled,
         data: resData
       }), {
@@ -386,8 +386,11 @@ Deno.serve(async (req) => {
     console.error('주문 정보 업데이트 처리 중 치명적 오류:', dbErr)
   }
 
-  // 5. 원래 웹페이지로 성공 리다이렉트
+  // 5. 원래 웹페이지로 성공 리다이렉트 (TID와 주문번호를 명시적으로 전달)
   const successUrl = new URL(redirectUrlStr)
   successUrl.searchParams.set('payment', 'success')
+  const redirectTid = approvalResData.TID || txTid || ''
+  if (redirectTid) successUrl.searchParams.set('tid', redirectTid)
+  if (moid) successUrl.searchParams.set('moid', String(moid))
   return Response.redirect(successUrl.toString(), 303)
 })

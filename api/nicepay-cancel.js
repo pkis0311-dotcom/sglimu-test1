@@ -16,7 +16,7 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-    const { tid, orderId, cancelAmt, cancelMsg } = body;
+    const { tid, orderId, cancelAmt, cancelMsg, payMethod } = body;
 
     if (!tid) {
       return res.status(400).json({ success: false, message: 'TID가 누락되었습니다.' });
@@ -54,7 +54,7 @@ export default async function handler(req, res) {
     form.append('CharSet', 'utf-8');
     form.append('EdiType', 'JSON');
 
-    console.log(`[Nicepay Cancel Request] TID: ${tid}, Moid: ${orderId}, Amt: ${amtStr}`);
+    console.log(`[Nicepay Cancel Request] PayMethod: ${payMethod || 'AUTO'}, TID: ${tid}, Moid: ${orderId}, Amt: ${amtStr}`);
 
     const response = await fetch('https://pg-api.nicepay.co.kr/webapi/cancel_process.jsp', {
       method: 'POST',
@@ -77,17 +77,17 @@ export default async function handler(req, res) {
       }
     }
 
-    const resultCode = String(resData.ResultCode || '');
-    const resultMsg = String(resData.ResultMsg || '');
+    const resultCode = String(resData.ResultCode || resData.ErrorCD || '');
+    const resultMsg = String(resData.ResultMsg || resData.ErrorMsg || '');
 
-    // 2001: 신용카드 취소성공, 2211: 계좌이체 환불성공, 0000: 성공
+    // 2001: 신용카드 취소성공, 2211: 실시간 계좌이체 환불성공, 0000: 성공
     const isSuccess = (resultCode === '2001' || resultCode === '2211' || resultCode === '0000');
-    const isAlreadyCancelled = resultMsg.includes('이미 취소') || resultCode === '2012';
+    const isAlreadyCancelled = resultMsg.includes('이미 취소') || resultMsg.includes('이미 환불') || resultCode === '2012' || resultCode === '2212';
 
     return res.status(200).json({
       success: isSuccess || isAlreadyCancelled,
       resultCode: resultCode,
-      resultMsg: resultMsg || (isSuccess ? '취소 성공' : '취소 처리 응답'),
+      resultMsg: resultMsg || (isSuccess ? (payMethod === 'BANK' ? '계좌이체 환불 성공' : '취소 성공') : '취소 처리 응답'),
       isAlreadyCancelled: isAlreadyCancelled,
       data: resData
     });

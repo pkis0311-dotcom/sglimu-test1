@@ -307,7 +307,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('payment') === 'success') {
         const tid = urlParams.get('tid') || urlParams.get('TxTid') || urlParams.get('TID') || localStorage.getItem('sg_limu_pending_tid');
-        const pendingOrderId = localStorage.getItem('sg_limu_pending_order');
+        const pendingOrderId = urlParams.get('moid') || urlParams.get('Moid') || localStorage.getItem('sg_limu_pending_order');
         const pendingUsedPoints = parseInt(localStorage.getItem('sg_limu_pending_used_points') || '0', 10);
         const pendingUserId = localStorage.getItem('sg_limu_pending_user_id') || '';
         
@@ -410,6 +410,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         cleanParams.delete('payment');
         cleanParams.delete('message');
         cleanParams.delete('tid');
+        cleanParams.delete('moid');
+        cleanParams.delete('Moid');
         const newSearch = cleanParams.toString();
         const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '');
         window.history.replaceState({}, document.title, newUrl);

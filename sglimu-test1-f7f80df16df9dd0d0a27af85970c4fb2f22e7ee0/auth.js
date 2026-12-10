@@ -304,6 +304,7 @@ function ensureAuthModalInDOM() {
                         <div class="highlight-box">
                             <div class="auth-form-group"><label>전화번호 *</label><input type="tel" id="completePhone" class="auth-input" placeholder="010-0000-0000" required></div>
                             <div class="auth-form-group"><label>소속기관 / 학교 / 도서관명 *</label><input type="text" id="completeOrg" class="auth-input" placeholder="예: 한국대학교 도서관" required></div>
+                            <div class="auth-form-group" id="completeBizGroup" style="display: none;"><label>사업자 등록번호</label><input type="text" id="completeBizNumber" class="auth-input" placeholder="000-00-00000"></div>
                             <div class="auth-form-group"><label>배송/방문용 주소</label><input type="text" id="completeAddress" class="auth-input" placeholder="전체 주소를 입력하세요"></div>
                         </div>
                         <button type="submit" class="auth-submit-btn">정보 저장 및 시작하기</button>
@@ -323,6 +324,13 @@ function ensureAuthModalInDOM() {
                     </div>
                     <form id="myProfileForm">
                         <div class="auth-form-group">
+                            <label>회원 구분</label>
+                            <select id="myProfileUserType" class="auth-input">
+                                <option value="individual">개인 회원</option>
+                                <option value="business">기업 / 기관 / 사업자</option>
+                            </select>
+                        </div>
+                        <div class="auth-form-group">
                             <label>이름</label>
                             <input type="text" id="myProfileName" class="auth-input" placeholder="이름" required>
                         </div>
@@ -333,6 +341,10 @@ function ensureAuthModalInDOM() {
                         <div class="auth-form-group">
                             <label>소속 기관 / 학교명</label>
                             <input type="text" id="myProfileOrg" class="auth-input" placeholder="예: 시립도서관" required>
+                        </div>
+                        <div class="auth-form-group" id="myProfileBizGroup" style="display: none;">
+                            <label>사업자 등록번호</label>
+                            <input type="text" id="myProfileBizNumber" class="auth-input" placeholder="000-00-00000">
                         </div>
                         <div class="auth-form-group">
                             <label>주소</label>
@@ -408,6 +420,14 @@ function openAuthModal(tab = 'loginPane') {
     const tabs = document.querySelector('.auth-tabs');
     if (tabs) {
         tabs.style.display = (tab === 'completeProfilePane' || tab === 'myProfilePane') ? 'none' : 'flex';
+    }
+
+    if (tab === 'completeProfilePane') {
+        const completeBizGroup = document.getElementById('completeBizGroup');
+        if (completeBizGroup) {
+            const pendingType = localStorage.getItem('pending_user_type') || 'individual';
+            completeBizGroup.style.display = pendingType === 'business' ? 'block' : 'none';
+        }
     }
 
     switchTab(tab);
@@ -577,6 +597,7 @@ if (signupForm) {
                     organization: organization,
                     address: address,
                     user_type: selectedUserType,
+                    biz_number: selectedUserType === 'business' ? (bizNumber || '').trim() : '',
                     updated_at: new Date().toISOString()
                 };
                 supabase.from('profiles').upsert(initialProfile).then(async ({ error }) => {
@@ -662,6 +683,7 @@ if (completeProfileForm) {
         e.preventDefault();
         const phone = document.getElementById('completePhone').value;
         const org = document.getElementById('completeOrg').value;
+        const bizNumber = (document.getElementById('completeBizNumber')?.value || '').trim();
         const address = document.getElementById('completeAddress').value;
         const userType = localStorage.getItem('pending_user_type') || 'individual';
 
@@ -685,6 +707,7 @@ if (completeProfileForm) {
             organization: org,
             address: address,
             user_type: userType,
+            biz_number: userType === 'business' ? bizNumber : '',
             updated_at: new Date().toISOString()
         };
 
@@ -848,6 +871,16 @@ if (resetPwForm) {
 // ==========================================
 const myProfileForm = document.getElementById('myProfileForm');
 const myProfileMsg = document.getElementById('myProfileMsg');
+const myProfileUserTypeSelect = document.getElementById('myProfileUserType');
+const myProfileBizGroup = document.getElementById('myProfileBizGroup');
+
+if (myProfileUserTypeSelect) {
+    myProfileUserTypeSelect.addEventListener('change', () => {
+        if (myProfileBizGroup) {
+            myProfileBizGroup.style.display = myProfileUserTypeSelect.value === 'business' ? 'block' : 'none';
+        }
+    });
+}
 
 async function openMyProfile() {
     const { data: { user } } = await supabase.auth.getUser();
@@ -866,7 +899,18 @@ async function openMyProfile() {
             .eq('id', user.id)
             .single();
 
-        if (error) throw error;
+        if (error && error.code !== 'PGRST116') throw error;
+
+        const bizVal = (profile && profile.biz_number) || user.user_metadata?.biz_number || '';
+        const resolvedType = (profile && profile.user_type) || user.user_metadata?.user_type || (bizVal ? 'business' : 'individual');
+
+        if (myProfileUserTypeSelect) myProfileUserTypeSelect.value = resolvedType;
+        if (myProfileBizGroup) {
+            myProfileBizGroup.style.display = (resolvedType === 'business' || Boolean(bizVal)) ? 'block' : 'none';
+        }
+        if (document.getElementById('myProfileBizNumber')) {
+            document.getElementById('myProfileBizNumber').value = bizVal;
+        }
 
         if (profile) {
             if (document.getElementById('myProfileName')) document.getElementById('myProfileName').value = profile.full_name || '';
@@ -899,9 +943,11 @@ async function openMyProfile() {
 if (myProfileForm) {
     myProfileForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const userType = document.getElementById('myProfileUserType')?.value || 'individual';
         const name = document.getElementById('myProfileName').value;
         const phone = document.getElementById('myProfilePhone').value;
         const org = document.getElementById('myProfileOrg').value;
+        const bizNumber = (document.getElementById('myProfileBizNumber')?.value || '').trim();
         const addressBase = document.getElementById('myProfileAddress').value;
         const addressDetail = document.getElementById('myProfileAddressDetail').value;
         const address = addressDetail ? `${addressBase}||${addressDetail}` : addressBase;
@@ -914,11 +960,14 @@ if (myProfileForm) {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
+        const finalBizNumber = userType === 'business' ? bizNumber : '';
         const updateData = {
             id: user.id,
             full_name: name,
             phone: phone,
             organization: org,
+            user_type: userType,
+            biz_number: finalBizNumber,
             address: address,
             updated_at: new Date().toISOString()
         };
@@ -931,6 +980,17 @@ if (myProfileForm) {
                 myProfileMsg.classList.add('error');
             }
         } else {
+            try {
+                await supabase.auth.updateUser({
+                    data: {
+                        full_name: name,
+                        organization: org,
+                        user_type: userType,
+                        biz_number: finalBizNumber
+                    }
+                });
+            } catch (metaErr) {}
+
             if (myProfileMsg) {
                 myProfileMsg.textContent = '성공적으로 수정되었습니다!';
                 myProfileMsg.classList.add('success');

@@ -846,6 +846,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 // PG(나이스페이) 결제 건 확인 및 자동 결제 취소 연동
+                const payMethod = order.payment_method || (order.customer_name ? (order.customer_name.split('||')[1] || '') : '');
+                const isBankPay = (payMethod === 'BANK');
+
                 let orderTid = order.tid || null;
                 if (!orderTid && order.customer_name && order.customer_name.includes('||TID:')) {
                     const m = order.customer_name.match(/\|\|TID:([^|]+)/);
@@ -856,18 +859,20 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (orderTid && order.total_price > 0) {
                     let cancelResult = null;
                     let cancelError = null;
+                    const cancelPayload = {
+                        tid: orderTid,
+                        orderId: order.id,
+                        cancelAmt: order.total_price,
+                        cancelMsg: '고객 주문배송창 직접 취소',
+                        payMethod: payMethod
+                    };
 
                     // 1) Vercel Serverless API 호출 시도 (/api/nicepay-cancel)
                     try {
                         const cancelRes = await fetch('/api/nicepay-cancel', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                tid: orderTid,
-                                orderId: order.id,
-                                cancelAmt: order.total_price,
-                                cancelMsg: '고객 주문배송창 직접 취소'
-                            })
+                            body: JSON.stringify(cancelPayload)
                         });
                         if (cancelRes.ok) {
                             cancelResult = await cancelRes.json();
@@ -881,12 +886,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             const edgeRes = await fetch('https://xxvfgnoffomrhtxitqkj.supabase.co/functions/v1/nicepay-callback?action=cancel', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    tid: orderTid,
-                                    orderId: order.id,
-                                    cancelAmt: order.total_price,
-                                    cancelMsg: '고객 주문배송창 직접 취소'
-                                })
+                                body: JSON.stringify(cancelPayload)
                             });
                             if (edgeRes.ok) {
                                 cancelResult = await edgeRes.json();
@@ -901,10 +901,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (cancelResult) {
                         const code = String(cancelResult.resultCode || '');
                         const msg = String(cancelResult.resultMsg || '');
-                        const isSuccess = cancelResult.success || code === '2001' || code === '2211' || code === '0000' || cancelResult.isAlreadyCancelled || msg.includes('이미 취소');
+                        const isSuccess = cancelResult.success || code === '2001' || code === '2211' || code === '0000' || code === '2012' || code === '2212' || cancelResult.isAlreadyCancelled || msg.includes('이미 취소') || msg.includes('이미 환불');
 
                         if (isSuccess) {
-                            pgNoticeMsg = '\n(나이스페이 카드/계좌 결제가 PG사에서 정상 취소되었습니다.)';
+                            pgNoticeMsg = isBankPay
+                                ? '\n(나이스페이 실시간 계좌이체 자동 환불 요청이 완료되었습니다. 당일은 즉시, 익일 이후는 영업일 기준 1~3일 내 원 출금 계좌로 입금됩니다.)'
+                                : '\n(나이스페이 카드 결제가 PG사에서 정상 취소되었습니다.)';
                         } else {
                             alert('나이스페이 결제 취소 처리에 실패하여 주문을 취소할 수 없습니다.\n사유: ' + (msg || code || 'PG사 응답 오류') + '\n고객센터로 문의해 주세요.');
                             return;
@@ -914,11 +916,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                         return;
                     }
                 } else if (!orderTid && order.total_price > 0) {
-                    const isOnlinePay = order.customer_name && (order.customer_name.includes('||CARD||') || order.customer_name.includes('||BANK||') || order.customer_name.includes('||CELLPHONE||'));
+                    const isOnlinePay = payMethod === 'CARD' || payMethod === 'BANK' || payMethod === 'CELLPHONE' || (order.customer_name && (order.customer_name.includes('||CARD||') || order.customer_name.includes('||BANK||') || order.customer_name.includes('||CELLPHONE||')));
                     if (isOnlinePay) {
-                        const cont = confirm('해당 주문은 온라인 결제 건이지만, 거래식별번호(TID)가 누락되어 PG사 자동 취소를 진행할 수 없습니다.\n\n쇼핑몰 주문 취소 및 포인트 환불만 먼저 진행하시겠습니까?\n(실제 카드 승인 취소는 나이스페이 관리자 페이지에서 수동 취소해 주셔야 합니다.)');
+                        const guideMsg = isBankPay
+                            ? '해당 주문은 실시간 계좌이체 결제 건이지만, 거래식별번호(TID)가 누락되어 PG사 자동 환불을 진행할 수 없습니다.\n\n쇼핑몰 주문 취소 및 포인트 환불만 먼저 진행하시겠습니까?\n(실제 계좌 환불은 나이스페이 관리자 페이지 또는 고객센터를 통해 수동 환불해 주셔야 합니다.)'
+                            : '해당 주문은 온라인 결제 건이지만, 거래식별번호(TID)가 누락되어 PG사 자동 취소를 진행할 수 없습니다.\n\n쇼핑몰 주문 취소 및 포인트 환불만 먼저 진행하시겠습니까?\n(실제 카드 승인 취소는 나이스페이 관리자 페이지에서 수동 취소해 주셔야 합니다.)';
+                        const cont = confirm(guideMsg);
                         if (!cont) return;
-                        pgNoticeMsg = '\n(주의: 나이스페이 PG 결제는 수동 취소가 필요합니다.)';
+                        pgNoticeMsg = '\n(주의: 나이스페이 PG 환불/취소는 별도 확인이 필요합니다.)';
                     }
                 }
 
