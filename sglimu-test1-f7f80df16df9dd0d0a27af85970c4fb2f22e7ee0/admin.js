@@ -2579,6 +2579,16 @@ downloadExcelBtn.addEventListener('click', () => {
                 try { addr = decodeURIComponent(m[1]).replace(/\|\|/g, ' ').trim(); } catch (e) {}
             }
         }
+        const rcptTypeRaw = o.receipt_type || ((o.customer_name && o.customer_name.match(/\|\|RCPT_TYPE:([^|]+)/))?.[1] || 'none');
+        const rcptStatusRaw = o.receipt_status || ((o.customer_name && o.customer_name.match(/\|\|RCPT_STATUS:([^|]+)/))?.[1] || 'none');
+        let rcptNum = o.receipt_biz_number || '';
+        if (!rcptNum && o.customer_name) {
+            const mNum = o.customer_name.match(/\|\|RCPT_NUM:([^|]+)/);
+            if (mNum) { try { rcptNum = decodeURIComponent(mNum[1]); } catch (e) {} }
+        }
+        const rcptTypeKo = rcptTypeRaw === 'tax_invoice' ? '세금계산서' : (rcptTypeRaw === 'cash_receipt' ? '현금영수증' : '미신청');
+        const rcptStatusKo = rcptTypeRaw === 'none' ? '-' : (rcptStatusRaw === 'issued' ? '발행완료' : '발행대기');
+
         return {
             "접수번호": o.id,
             "주문자명": buyerName,
@@ -2590,6 +2600,9 @@ downloadExcelBtn.addEventListener('click', () => {
             "주문 상품명": o.product_name,
             "구매 수량": o.quantity,
             "총 결제/청구액": o.total_price,
+            "증빙서류": rcptTypeKo,
+            "증빙번호": rcptNum || '-',
+            "증빙상태": rcptStatusKo,
             "처리 상태": o.status === 'pending' ? '결제대기' : (o.status === 'shipped' ? '배송중' : (o.status || '처리완료')),
             "접수 일자 (KST 기준)": new Date(o.created_at).toLocaleString('ko-KR')
         };
@@ -6264,11 +6277,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // 2. 검색 및 필터 적용
     function applyHomepageOrderFilters() {
         const statusFilter = document.getElementById('homepageOrderStatusFilter');
+        const receiptFilter = document.getElementById('homepageOrderReceiptFilter');
         const searchInput = document.getElementById('homepageOrderSearchInput');
         const tableBody = document.getElementById('homepageOrderTableBody');
         if (!tableBody) return;
 
         const selectedStatus = statusFilter ? statusFilter.value : 'all';
+        const selectedReceipt = receiptFilter ? receiptFilter.value : 'all';
         const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
         let filtered = globalHomepageOrders.filter(order => {
@@ -6277,19 +6292,35 @@ document.addEventListener('DOMContentLoaded', () => {
                 return false;
             }
 
+            const meta = parseHomepageOrderMetadata(order);
+            if (selectedReceipt !== 'all') {
+                if (selectedReceipt === 'pending') {
+                    if (meta.receiptType === 'none' || meta.receiptStatus !== 'pending') return false;
+                } else if (selectedReceipt === 'issued') {
+                    if (meta.receiptType === 'none' || meta.receiptStatus !== 'issued') return false;
+                } else if (selectedReceipt === 'tax_invoice' || selectedReceipt === 'cash_receipt') {
+                    if (meta.receiptType !== selectedReceipt) return false;
+                }
+            }
+
             const customerName = order.customer_name ? order.customer_name.toLowerCase() : '';
             const customerPhone = order.customer_phone ? order.customer_phone.toLowerCase() : '';
             const productName = order.product_name ? order.product_name.toLowerCase() : '';
             const orderId = order.id ? order.id.toString().toLowerCase() : '';
-            const orderAddr = order.address ? order.address.toLowerCase() : '';
-            const orderOrg = order.organization ? order.organization.toLowerCase() : '';
-            const orderEmail = order.customer_email ? order.customer_email.toLowerCase() : '';
-            const recipName = order.recipient_name ? order.recipient_name.toLowerCase() : '';
-            const recipPhone = order.recipient_phone ? order.recipient_phone.toLowerCase() : '';
+            const orderAddr = (meta.address || '').toLowerCase();
+            const orderOrg = (meta.org || '').toLowerCase();
+            const orderEmail = (meta.email || '').toLowerCase();
+            const recipName = (meta.recipientName || '').toLowerCase();
+            const recipPhone = (meta.recipientPhone || '').toLowerCase();
+            const rcptBiz = (meta.receiptBizNumber || '').toLowerCase();
+            const rcptComp = (meta.receiptCompanyName || '').toLowerCase();
+            const rcptKo = meta.receiptType === 'tax_invoice'
+                ? `세금계산서 ${meta.receiptStatus === 'issued' ? '발행완료' : '발행대기'}`
+                : (meta.receiptType === 'cash_receipt' ? `현금영수증 ${meta.receiptStatus === 'issued' ? '발행완료' : '발행대기'}` : '');
 
             // 검색에서 결제수단 한글 검색 지원 (정규화 컬럼 우선, 레거시 폴백)
             let payMethodNameKo = '';
-            const rawMethod = order.payment_method || (order.customer_name ? (order.customer_name.split('||')[1] || '') : '');
+            const rawMethod = meta.payMethodCode;
             if (rawMethod === 'CARD') payMethodNameKo = '카드 신용카드';
             else if (rawMethod === 'BANK') payMethodNameKo = '계좌이체 실시간계좌';
             else if (rawMethod === 'DIRECT_BANK') payMethodNameKo = '무통장 무통장입금';
@@ -6304,6 +6335,9 @@ document.addEventListener('DOMContentLoaded', () => {
                                orderEmail.includes(query) ||
                                recipName.includes(query) ||
                                recipPhone.includes(query) ||
+                               rcptBiz.includes(query) ||
+                               rcptComp.includes(query) ||
+                               rcptKo.includes(query) ||
                                payMethodNameKo.includes(query);
 
             return queryMatch;
@@ -6431,6 +6465,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 receiptBtnHtml = `<button class="minor-btn" onclick="if(window.openOrderReceiptModal) window.openOrderReceiptModal(window.adminOrdersMap['${order.id}']); else openNicepayReceipt('${orderTid || ''}', '0', '${order.created_at}', '${order.id}');" title="영수증 자동 확인/출력" style="padding:2px 6px; font-size:0.75rem; margin-top:4px; display:inline-flex; align-items:center; gap:3px; background:#e8f0fe; color:#1a73e8; border:1px solid #aecbfa; cursor:pointer;"><i class="fa-solid fa-receipt"></i> 영수증</button>`;
             }
 
+            let taxBadgeHtml = '';
+            if (metaForRow.receiptType === 'tax_invoice' || metaForRow.receiptType === 'cash_receipt') {
+                const isIssued = metaForRow.receiptStatus === 'issued';
+                const kindLabel = metaForRow.receiptType === 'tax_invoice' ? '세금계산서' : '현금영수증';
+                const badgeStyle = isIssued
+                    ? 'background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;'
+                    : 'background:#fef3c7; color:#b45309; border:1px solid #fde68a;';
+                taxBadgeHtml = `<div style="margin-top:4px;"><span style="display:inline-block; font-size:0.72rem; font-weight:700; padding:2px 6px; border-radius:4px; ${badgeStyle}">${kindLabel} ${isIssued ? '완료' : '대기'}</span></div>`;
+            }
+
             tr.className = 'clickable-order-row';
             tr.title = '클릭하여 주문자 및 발주 상세 정보 확인';
             tr.addEventListener('click', (e) => {
@@ -6454,6 +6498,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 </td>
                 <td>
                     ${statusBadge}
+                    ${taxBadgeHtml}
                     ${receiptBtnHtml ? `<div style="margin-top:4px;">${receiptBtnHtml}</div>` : ''}
                 </td>
                 <td>${selectHtml}</td>
@@ -6781,7 +6826,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 customerMemo: order.customer_memo || ((parts[2] && parts[2] !== '-') ? parts[2] : ''),
                 phoneManager: parts[1] || '',
                 phoneFileUrl: parts[3] || '',
-                adminMemo: order.admin_memo || extractOrderTag(rawName, 'ADMIN_MEMO')
+                adminMemo: order.admin_memo || extractOrderTag(rawName, 'ADMIN_MEMO'),
+                receiptType: order.receipt_type || extractOrderTag(rawName, 'RCPT_TYPE') || 'none',
+                receiptBizNumber: order.receipt_biz_number || extractOrderTag(rawName, 'RCPT_NUM') || '',
+                receiptCompanyName: order.receipt_company_name || extractOrderTag(rawName, 'RCPT_COMP') || '',
+                receiptCeoName: order.receipt_ceo_name || extractOrderTag(rawName, 'RCPT_CEO') || '',
+                receiptEmail: order.receipt_email || extractOrderTag(rawName, 'RCPT_EMAIL') || '',
+                receiptStatus: order.receipt_status || extractOrderTag(rawName, 'RCPT_STATUS') || 'none'
             };
         }
 
@@ -6840,6 +6891,13 @@ document.addEventListener('DOMContentLoaded', () => {
             (recipientPhone && order.customer_phone && recipientPhone !== order.customer_phone)
         );
 
+        const receiptType = order.receipt_type || extractOrderTag(rawName, 'RCPT_TYPE') || 'none';
+        const receiptBizNumber = order.receipt_biz_number || extractOrderTag(rawName, 'RCPT_NUM') || '';
+        const receiptCompanyName = order.receipt_company_name || extractOrderTag(rawName, 'RCPT_COMP') || '';
+        const receiptCeoName = order.receipt_ceo_name || extractOrderTag(rawName, 'RCPT_CEO') || '';
+        const receiptEmail = order.receipt_email || extractOrderTag(rawName, 'RCPT_EMAIL') || '';
+        const receiptStatus = order.receipt_status || extractOrderTag(rawName, 'RCPT_STATUS') || (receiptType !== 'none' ? 'pending' : 'none');
+
         return {
             isPhoneOrder: false,
             buyerName,
@@ -6859,7 +6917,13 @@ document.addEventListener('DOMContentLoaded', () => {
             userId,
             tid,
             customerMemo,
-            adminMemo
+            adminMemo,
+            receiptType,
+            receiptBizNumber,
+            receiptCompanyName,
+            receiptCeoName,
+            receiptEmail,
+            receiptStatus
         };
     }
 
@@ -6896,6 +6960,73 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (err) {
             alert('복사에 실패했습니다: ' + err.message);
+        }
+    }
+
+    function renderOrderTaxReceiptSection(meta) {
+        const typeLabelEl = document.getElementById('hodTaxTypeLabel');
+        const statusBadgeEl = document.getElementById('hodTaxStatusBadge');
+        const detailBoxEl = document.getElementById('hodTaxDetailBox');
+        const numLabelEl = document.getElementById('hodTaxNumLabel');
+        const bizNumEl = document.getElementById('hodTaxBizNumber');
+        const compRowEl = document.getElementById('hodTaxCompanyRow');
+        const compEl = document.getElementById('hodTaxCompany');
+        const ceoRowEl = document.getElementById('hodTaxCeoRow');
+        const ceoEl = document.getElementById('hodTaxCeo');
+        const emailRowEl = document.getElementById('hodTaxEmailRow');
+        const emailEl = document.getElementById('hodTaxEmail');
+        const toggleBtn = document.getElementById('hodToggleTaxStatusBtn');
+
+        if (!typeLabelEl || !detailBoxEl) return;
+
+        if (meta.receiptType === 'tax_invoice' || meta.receiptType === 'cash_receipt') {
+            const isTax = meta.receiptType === 'tax_invoice';
+            const isIssued = meta.receiptStatus === 'issued';
+
+            typeLabelEl.textContent = isTax ? '세금계산서 신청' : '현금영수증 신청';
+            statusBadgeEl.style.display = 'inline-flex';
+            statusBadgeEl.textContent = isIssued ? '발행 완료' : '발행 대기';
+            statusBadgeEl.style.background = isIssued ? '#dcfce7' : '#fef3c7';
+            statusBadgeEl.style.color = isIssued ? '#15803d' : '#b45309';
+
+            detailBoxEl.style.display = 'flex';
+            numLabelEl.textContent = isTax ? '사업자등록번호' : '발급 번호';
+            bizNumEl.textContent = meta.receiptBizNumber || '-';
+
+            if (isTax) {
+                compRowEl.style.display = 'flex';
+                compEl.textContent = meta.receiptCompanyName || '-';
+                if (meta.receiptCeoName) {
+                    ceoRowEl.style.display = 'flex';
+                    ceoEl.textContent = meta.receiptCeoName;
+                } else {
+                    ceoRowEl.style.display = 'none';
+                }
+                emailRowEl.style.display = 'flex';
+                emailEl.textContent = meta.receiptEmail || '-';
+            } else {
+                compRowEl.style.display = 'none';
+                ceoRowEl.style.display = 'none';
+                emailRowEl.style.display = 'none';
+            }
+
+            if (toggleBtn) {
+                if (isIssued) {
+                    toggleBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i> 발행 대기로 되돌리기';
+                    toggleBtn.style.background = '#fff7ed';
+                    toggleBtn.style.color = '#c2410c';
+                    toggleBtn.style.borderColor = '#fed7aa';
+                } else {
+                    toggleBtn.innerHTML = '<i class="fa-solid fa-check"></i> 발행 완료 처리';
+                    toggleBtn.style.background = '#ecfdf5';
+                    toggleBtn.style.color = '#047857';
+                    toggleBtn.style.borderColor = '#a7f3d0';
+                }
+            }
+        } else {
+            typeLabelEl.textContent = meta.payMethodCode === 'CARD' ? '카드 매출전표 (자동)' : '미신청';
+            statusBadgeEl.style.display = 'none';
+            detailBoxEl.style.display = 'none';
         }
     }
 
@@ -7160,6 +7291,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         document.getElementById('hodTotalPrice').textContent = `${totalPrice.toLocaleString()}원`;
 
+        // 지출증빙 (세금계산서 / 현금영수증) 렌더링
+        renderOrderTaxReceiptSection(meta);
+
         // 배송 정보 수정 영역 세팅
         document.getElementById('hodCourierSelect').value = order.delivery_company || '';
         document.getElementById('hodTrackingInput').value = order.tracking_number || '';
@@ -7267,6 +7401,66 @@ document.addEventListener('DOMContentLoaded', () => {
             copyRecipPhoneBtn.addEventListener('click', () => {
                 const ph = currentDetailMeta ? (currentDetailMeta.recipientPhone || '') : '';
                 copyTextWithFeedback(ph, copyRecipPhoneBtn, '<i class="fa-regular fa-copy"></i>');
+            });
+        }
+
+        const copyTaxNumBtn = document.getElementById('hodCopyTaxNumBtn');
+        if (copyTaxNumBtn) {
+            copyTaxNumBtn.addEventListener('click', () => {
+                const num = currentDetailMeta ? (currentDetailMeta.receiptBizNumber || '') : '';
+                copyTextWithFeedback(num, copyTaxNumBtn, '<i class="fa-regular fa-copy"></i>');
+            });
+        }
+
+        const copyTaxEmailBtn = document.getElementById('hodCopyTaxEmailBtn');
+        if (copyTaxEmailBtn) {
+            copyTaxEmailBtn.addEventListener('click', () => {
+                const em = currentDetailMeta ? (currentDetailMeta.receiptEmail || '') : '';
+                copyTextWithFeedback(em, copyTaxEmailBtn, '<i class="fa-regular fa-copy"></i>');
+            });
+        }
+
+        const toggleTaxStatusBtn = document.getElementById('hodToggleTaxStatusBtn');
+        if (toggleTaxStatusBtn) {
+            toggleTaxStatusBtn.addEventListener('click', async () => {
+                if (!currentDetailOrder || !currentDetailMeta) return;
+                const nextStatus = currentDetailMeta.receiptStatus === 'issued' ? 'pending' : 'issued';
+                toggleTaxStatusBtn.disabled = true;
+
+                try {
+                    const updatedCustomerName = upsertOrderTag(currentDetailOrder.customer_name, 'RCPT_STATUS', nextStatus);
+                    let { error } = await db
+                        .from('orders')
+                        .update({
+                            receipt_status: nextStatus,
+                            customer_name: updatedCustomerName
+                        })
+                        .eq('id', currentDetailOrder.id);
+
+                    if (error) {
+                        const code = String(error.code || '');
+                        const msg = String(error.message || '').toLowerCase();
+                        if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
+                            const retry = await db
+                                .from('orders')
+                                .update({ customer_name: updatedCustomerName })
+                                .eq('id', currentDetailOrder.id);
+                            error = retry.error;
+                        }
+                    }
+
+                    if (error) throw error;
+
+                    currentDetailOrder.receipt_status = nextStatus;
+                    currentDetailOrder.customer_name = updatedCustomerName;
+                    currentDetailMeta.receiptStatus = nextStatus;
+                    renderOrderTaxReceiptSection(currentDetailMeta);
+                    await fetchHomepageOrders(true);
+                } catch (err) {
+                    alert('증빙 발행 상태 변경에 실패했습니다: ' + err.message);
+                } finally {
+                    toggleTaxStatusBtn.disabled = false;
+                }
             });
         }
 
@@ -7440,10 +7634,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 이벤트 리스너 바인딩
     const homepageOrderStatusFilter = document.getElementById('homepageOrderStatusFilter');
+    const homepageOrderReceiptFilter = document.getElementById('homepageOrderReceiptFilter');
     const homepageOrderSearchInput = document.getElementById('homepageOrderSearchInput');
 
     if (homepageOrderStatusFilter) {
         homepageOrderStatusFilter.addEventListener('change', applyHomepageOrderFilters);
+    }
+    if (homepageOrderReceiptFilter) {
+        homepageOrderReceiptFilter.addEventListener('change', applyHomepageOrderFilters);
     }
     if (homepageOrderSearchInput) {
         homepageOrderSearchInput.addEventListener('input', applyHomepageOrderFilters);

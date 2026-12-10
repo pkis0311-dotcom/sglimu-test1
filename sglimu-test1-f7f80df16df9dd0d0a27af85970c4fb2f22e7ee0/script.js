@@ -771,6 +771,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                         `;
                     }
 
+                    const rcptType = order.receipt_type || ((order.customer_name && order.customer_name.match(/\|\|RCPT_TYPE:([^|]+)/))?.[1] || 'none');
+                    const rcptStatus = order.receipt_status || ((order.customer_name && order.customer_name.match(/\|\|RCPT_STATUS:([^|]+)/))?.[1] || 'none');
+                    let taxStatusHtml = '';
+                    if (rcptType === 'tax_invoice' || rcptType === 'cash_receipt') {
+                        const kindText = rcptType === 'tax_invoice' ? '세금계산서' : '현금영수증';
+                        const isIssued = rcptStatus === 'issued';
+                        taxStatusHtml = `
+                            <div style="font-size:0.75rem; margin-top:4px; color:${isIssued ? '#15803d' : '#b45309'}; background:${isIssued ? '#f0fdf4' : '#fffbeb'}; border:1px solid ${isIssued ? '#bbf7d0' : '#fde68a'}; padding:4px 8px; border-radius:4px; display:inline-flex; align-items:center; gap:5px; width:fit-content;">
+                                <i class="fa-solid fa-file-invoice-dollar"></i> ${kindText}: <strong>${isIssued ? '발행 완료' : '발행 대기'}</strong>
+                            </div>
+                        `;
+                    }
+
                     card.innerHTML = `
                         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f7f7f7; padding-bottom:8px;">
                             <span style="font-size:0.78rem; color:#777; font-weight:600;">주문일: ${dateStr}</span>
@@ -787,6 +800,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             <span style="color:#666;">수량: ${order.quantity}개</span>
                             <span style="font-weight:700; color:var(--color-primary);">${priceStr}</span>
                         </div>
+                        ${taxStatusHtml}
                         ${trackingHtml}
                     `;
                     listContainer.appendChild(card);

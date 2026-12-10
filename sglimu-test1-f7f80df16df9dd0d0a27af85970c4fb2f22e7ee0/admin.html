@@ -307,7 +307,7 @@
             <div class="page-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h1 class="page-title"><i class="fa-solid fa-truck-fast"></i> 홈페이지 주문/배송 관리</h1>
                 <div style="display: flex; gap: 10px; align-items: center;">
-                    <select id="homepageOrderStatusFilter" class="form-control" style="width: 150px; height: 40px; font-size: 0.9rem;">
+                    <select id="homepageOrderStatusFilter" class="form-control" style="width: 140px; height: 40px; font-size: 0.9rem;">
                         <option value="all">전체 상태</option>
                         <option value="pending">결제대기</option>
                         <option value="준비중">배송준비중</option>
@@ -315,9 +315,16 @@
                         <option value="배송완료">배송완료</option>
                         <option value="취소">주문취소</option>
                     </select>
+                    <select id="homepageOrderReceiptFilter" class="form-control" style="width: 155px; height: 40px; font-size: 0.9rem;">
+                        <option value="all">전체 증빙</option>
+                        <option value="pending">증빙 발행대기</option>
+                        <option value="issued">증빙 발행완료</option>
+                        <option value="tax_invoice">세금계산서 신청</option>
+                        <option value="cash_receipt">현금영수증 신청</option>
+                    </select>
                     <div class="search-box" style="position: relative;">
                         <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #999;"></i>
-                        <input type="text" id="homepageOrderSearchInput" class="form-control" placeholder="주문자/연락처/상품명 검색..." style="padding-left: 35px; width: 250px; height: 40px;">
+                        <input type="text" id="homepageOrderSearchInput" class="form-control" placeholder="주문자/연락처/상품명/사업자..." style="padding-left: 35px; width: 250px; height: 40px;">
                     </div>
                 </div>
             </div>
@@ -1821,6 +1828,46 @@
                             <div class="hod-info-row" style="border-top:1px dashed #cbd5e1; padding-top:10px; margin-top:4px;">
                                 <span class="hod-label" style="font-weight:700; color:#0f172a;">최종 결제 금액</span>
                                 <span class="hod-value" id="hodTotalPrice" style="font-size:1.15rem; font-weight:800; color:#e11d48;">0원</span>
+                            </div>
+                        </div>
+
+                        <!-- 지출증빙 (세금계산서 / 현금영수증) 정보 및 발행 상태 관리 -->
+                        <div id="hodTaxReceiptSection" style="margin-top:12px; padding:10px 12px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                <span style="font-size:0.84rem; font-weight:700; color:#334155;">
+                                    <i class="fa-solid fa-file-invoice-dollar" style="color:#0284c7;"></i> 지출증빙:
+                                    <span id="hodTaxTypeLabel" style="color:#0f172a;">미신청</span>
+                                </span>
+                                <span id="hodTaxStatusBadge" class="hod-pill" style="display:none; font-size:0.75rem; padding:2px 8px;">발행대기</span>
+                            </div>
+                            <div id="hodTaxDetailBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1; font-size:0.84rem; display:none; flex-direction:column; gap:5px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                    <span style="color:#64748b;" id="hodTaxNumLabel">사업자번호</span>
+                                    <span style="font-weight:600; color:#0f172a;">
+                                        <span id="hodTaxBizNumber">-</span>
+                                        <button type="button" id="hodCopyTaxNumBtn" class="hod-icon-btn hod-no-print" title="번호 복사"><i class="fa-regular fa-copy"></i></button>
+                                    </span>
+                                </div>
+                                <div id="hodTaxCompanyRow" style="display:flex; justify-content:space-between; gap:8px;">
+                                    <span style="color:#64748b;">상호 / 기관명</span>
+                                    <span id="hodTaxCompany" style="font-weight:600; color:#0f172a;">-</span>
+                                </div>
+                                <div id="hodTaxCeoRow" style="display:none; justify-content:space-between; gap:8px;">
+                                    <span style="color:#64748b;">대표자명</span>
+                                    <span id="hodTaxCeo" style="color:#0f172a;">-</span>
+                                </div>
+                                <div id="hodTaxEmailRow" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                    <span style="color:#64748b;">수신 이메일</span>
+                                    <span>
+                                        <span id="hodTaxEmail" style="color:#0f172a;">-</span>
+                                        <button type="button" id="hodCopyTaxEmailBtn" class="hod-icon-btn hod-no-print" title="이메일 복사"><i class="fa-regular fa-copy"></i></button>
+                                    </span>
+                                </div>
+                                <div class="hod-no-print" style="margin-top:4px; text-align:right;">
+                                    <button type="button" id="hodToggleTaxStatusBtn" class="hod-mini-btn" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0;">
+                                        <i class="fa-solid fa-check"></i> 발행 완료 처리
+                                    </button>
+                                </div>
                             </div>
                         </div>
 

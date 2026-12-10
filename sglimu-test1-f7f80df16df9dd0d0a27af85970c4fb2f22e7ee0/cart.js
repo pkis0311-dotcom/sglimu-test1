@@ -519,6 +519,56 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 <p>● 예금주: <strong>주식회사에스지라이뮤</strong></p>
                                 <p>● 주문자명으로 입금해 주셔야 빠른 확인이 가능합니다.</p>
                             </div>
+                            <div id="checkoutCardReceiptNotice" style="margin-top:8px; font-size:0.78rem; color:#64748b; background:#f8fafc; padding:8px 10px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <i class="fa-solid fa-circle-info" style="color:#3b82f6;"></i> 신용카드 결제 시 카드 매출전표가 자동 발급됩니다. (세금계산서 중복 발행 불가)
+                            </div>
+                            <div id="checkoutBankReceiptSection" style="display: none; margin-top: 10px; padding: 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px;">
+                                <label style="display:block; font-size:0.85rem; font-weight:700; color:#1e293b; margin-bottom:8px;">
+                                    <i class="fa-solid fa-file-invoice-dollar" style="color:#0284c7;"></i> 지출증빙 서류 신청 (계좌이체 / 무통장입금)
+                                </label>
+                                <div style="display:flex; gap:12px; flex-wrap:wrap; font-size:0.85rem; margin-bottom:6px;">
+                                    <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-weight:500;">
+                                        <input type="radio" name="checkoutReceiptType" value="none" checked> 신청 안 함
+                                    </label>
+                                    <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-weight:600; color:#0369a1;">
+                                        <input type="radio" name="checkoutReceiptType" value="tax_invoice"> 세금계산서
+                                    </label>
+                                    <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-weight:600; color:#047857;">
+                                        <input type="radio" name="checkoutReceiptType" value="cash_receipt"> 현금영수증
+                                    </label>
+                                </div>
+                                <div id="checkoutTaxInvoiceFields" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                                    <div class="auth-form-group" style="margin-bottom:8px;">
+                                        <label style="font-size:0.8rem;">사업자등록번호 *</label>
+                                        <input type="text" id="checkoutReceiptBizNum" class="auth-input" placeholder="000-00-00000" style="margin:0;">
+                                    </div>
+                                    <div class="auth-form-group" style="margin-bottom:8px;">
+                                        <label style="font-size:0.8rem;">상호 / 기관명 *</label>
+                                        <input type="text" id="checkoutReceiptCompany" class="auth-input" placeholder="예: 주식회사 OO 또는 OO초등학교" style="margin:0;">
+                                    </div>
+                                    <div class="auth-form-group" style="margin-bottom:8px;">
+                                        <label style="font-size:0.8rem;">대표자명 (선택)</label>
+                                        <input type="text" id="checkoutReceiptCeo" class="auth-input" placeholder="대표자 성함" style="margin:0;">
+                                    </div>
+                                    <div class="auth-form-group" style="margin-bottom:0;">
+                                        <label style="font-size:0.8rem;">세금계산서 수신 이메일 *</label>
+                                        <input type="email" id="checkoutReceiptEmail" class="auth-input" placeholder="tax@example.com" style="margin:0;">
+                                    </div>
+                                </div>
+                                <div id="checkoutCashReceiptFields" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                                    <div class="auth-form-group" style="margin-bottom:8px;">
+                                        <label style="font-size:0.8rem;">발급 용도</label>
+                                        <select id="checkoutReceiptCashUsage" class="auth-input" style="margin:0; padding:7px 10px; font-size:0.85rem; background:#fff;">
+                                            <option value="소득공제">개인 소득공제용 (휴대폰번호)</option>
+                                            <option value="지출증빙">사업자 지출증빙용 (사업자번호)</option>
+                                        </select>
+                                    </div>
+                                    <div class="auth-form-group" style="margin-bottom:0;">
+                                        <label style="font-size:0.8rem;">발급 번호 (휴대폰 또는 사업자번호) *</label>
+                                        <input type="text" id="checkoutReceiptCashNum" class="auth-input" placeholder="010-0000-0000 또는 사업자번호" style="margin:0;">
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                         <div class="discount-section" style="margin-top:15px; padding:12px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; font-size:0.9rem;">
                             <div style="font-weight:700; color:#166534; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
@@ -612,10 +662,93 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // 결제 수단 선택 이벤트 바인딩
+    // 결제 수단 선택 및 증빙 서류 UI 이벤트 바인딩
     const paymentMethodOptions = document.getElementById('paymentMethodOptions');
     const directBankInfo = document.getElementById('directBankInfo');
-    
+    const cardReceiptNotice = document.getElementById('checkoutCardReceiptNotice');
+    const bankReceiptSection = document.getElementById('checkoutBankReceiptSection');
+    const taxInvoiceFields = document.getElementById('checkoutTaxInvoiceFields');
+    const cashReceiptFields = document.getElementById('checkoutCashReceiptFields');
+    const receiptTypeRadios = document.querySelectorAll('input[name="checkoutReceiptType"]');
+
+    function updateReceiptFieldsVisibility(selectedReceiptType) {
+        if (taxInvoiceFields) taxInvoiceFields.style.display = selectedReceiptType === 'tax_invoice' ? 'block' : 'none';
+        if (cashReceiptFields) cashReceiptFields.style.display = selectedReceiptType === 'cash_receipt' ? 'block' : 'none';
+
+        if (selectedReceiptType === 'tax_invoice') {
+            const compEl = document.getElementById('checkoutReceiptCompany');
+            const emailEl = document.getElementById('checkoutReceiptEmail');
+            const orgVal = document.getElementById('checkoutOrg')?.value.trim() || '';
+            const emailVal = document.getElementById('checkoutEmail')?.value.trim() || '';
+            if (compEl && !compEl.value && orgVal) compEl.value = orgVal;
+            if (emailEl && !emailEl.value && emailVal) emailEl.value = emailVal;
+        } else if (selectedReceiptType === 'cash_receipt') {
+            const cashNumEl = document.getElementById('checkoutReceiptCashNum');
+            const phoneVal = document.getElementById('checkoutPhone')?.value.trim() || '';
+            if (cashNumEl && !cashNumEl.value && phoneVal) cashNumEl.value = phoneVal;
+        }
+    }
+
+    function syncReceiptSectionByMethod(method) {
+        const isBankLike = (method === 'BANK' || method === 'DIRECT_BANK');
+        if (cardReceiptNotice) cardReceiptNotice.style.display = isBankLike ? 'none' : 'block';
+        if (bankReceiptSection) bankReceiptSection.style.display = isBankLike ? 'block' : 'none';
+        if (!isBankLike) {
+            const noneRadio = document.querySelector('input[name="checkoutReceiptType"][value="none"]');
+            if (noneRadio) noneRadio.checked = true;
+            updateReceiptFieldsVisibility('none');
+        }
+    }
+
+    function resetReceiptFields() {
+        const noneRadio = document.querySelector('input[name="checkoutReceiptType"][value="none"]');
+        if (noneRadio) noneRadio.checked = true;
+        ['checkoutReceiptBizNum', 'checkoutReceiptCompany', 'checkoutReceiptCeo', 'checkoutReceiptEmail', 'checkoutReceiptCashNum'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const usageEl = document.getElementById('checkoutReceiptCashUsage');
+        if (usageEl) usageEl.value = '소득공제';
+        updateReceiptFieldsVisibility('none');
+        syncReceiptSectionByMethod('CARD');
+    }
+    window.resetCheckoutReceiptFields = resetReceiptFields;
+
+    window.prefillCheckoutUserProfile = function(user, profile) {
+        if (!profile) return;
+        if (document.getElementById('checkoutName')) document.getElementById('checkoutName').value = profile.full_name || '';
+        if (document.getElementById('checkoutPhone')) document.getElementById('checkoutPhone').value = profile.phone || '';
+        if (document.getElementById('checkoutEmail')) document.getElementById('checkoutEmail').value = (user && user.email) || profile.email || '';
+        if (document.getElementById('checkoutOrg')) document.getElementById('checkoutOrg').value = profile.organization || '';
+        const rawAddress = profile.address || '';
+        if (rawAddress.includes('||')) {
+            const addrs = rawAddress.split('||');
+            if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = addrs[0] || '';
+            if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = addrs[1] || '';
+        } else {
+            if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = rawAddress;
+            if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = '';
+        }
+        if (document.getElementById('checkoutReceiptBizNum') && profile.biz_number) {
+            document.getElementById('checkoutReceiptBizNum').value = profile.biz_number;
+        }
+        if (document.getElementById('checkoutReceiptCompany') && profile.organization) {
+            document.getElementById('checkoutReceiptCompany').value = profile.organization;
+        }
+        if (document.getElementById('checkoutReceiptEmail') && ((user && user.email) || profile.email)) {
+            document.getElementById('checkoutReceiptEmail').value = (user && user.email) || profile.email;
+        }
+        if (document.getElementById('checkoutReceiptCashNum') && profile.phone) {
+            document.getElementById('checkoutReceiptCashNum').value = profile.phone;
+        }
+    };
+
+    receiptTypeRadios.forEach(r => {
+        r.addEventListener('change', () => {
+            if (r.checked) updateReceiptFieldsVisibility(r.value);
+        });
+    });
+
     function resetPaymentMethod() {
         if (paymentMethodOptions) {
             const options = paymentMethodOptions.querySelectorAll('.method-option');
@@ -630,6 +763,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (directBankInfo) {
             directBankInfo.style.display = 'none';
         }
+        syncReceiptSectionByMethod('CARD');
     }
 
     if (paymentMethodOptions) {
@@ -646,6 +780,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     } else {
                         if (directBankInfo) directBankInfo.style.display = 'none';
                     }
+                    syncReceiptSectionByMethod(radio.value);
                 }
             });
         });
@@ -681,8 +816,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (summaryEl) summaryEl.innerText = summaryText;
             
             // 모달 초기화
-            if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
             if (typeof window.resetCheckoutRecipientFields === 'function') window.resetCheckoutRecipientFields();
+            if (typeof window.resetCheckoutReceiptFields === 'function') window.resetCheckoutReceiptFields();
+            if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
             if (document.getElementById('checkoutMemo')) document.getElementById('checkoutMemo').value = '';
             if (checkoutMsg) {
                 checkoutMsg.className = 'auth-message';
@@ -704,20 +840,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const { data: { user } } = await window.supabase.auth.getUser();
                     if (user) {
                         const { data: profile } = await window.supabase.from('profiles').select('*').eq('id', user.id).single();
-                        if (profile) {
-                            if (document.getElementById('checkoutName')) document.getElementById('checkoutName').value = profile.full_name || '';
-                            if (document.getElementById('checkoutPhone')) document.getElementById('checkoutPhone').value = profile.phone || '';
-                            if (document.getElementById('checkoutEmail')) document.getElementById('checkoutEmail').value = user.email || '';
-                            if (document.getElementById('checkoutOrg')) document.getElementById('checkoutOrg').value = profile.organization || '';
-                            const rawAddress = profile.address || '';
-                            if (rawAddress.includes('||')) {
-                                const addrs = rawAddress.split('||');
-                                if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = addrs[0] || '';
-                                if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = addrs[1] || '';
-                            } else {
-                                if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = rawAddress;
-                                if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = '';
-                            }
+                        if (profile && typeof window.prefillCheckoutUserProfile === 'function') {
+                            window.prefillCheckoutUserProfile(user, profile);
                         }
                     }
                 } catch (err) {
@@ -776,6 +900,33 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // 선택된 결제수단 가져오기 (디폴트는 CARD)
                 const paymentMethodEl = document.querySelector('input[name="paymentMethod"]:checked');
                 const paymentMethod = paymentMethodEl ? paymentMethodEl.value : 'CARD';
+
+                // 지출증빙 (세금계산서 / 현금영수증) 정보 수집 및 검증
+                let receiptType = 'none';
+                let receiptBizNumber = '';
+                let receiptCompanyName = '';
+                let receiptCeoName = '';
+                let receiptEmail = '';
+                if (paymentMethod === 'BANK' || paymentMethod === 'DIRECT_BANK') {
+                    const checkedRcpt = document.querySelector('input[name="checkoutReceiptType"]:checked');
+                    receiptType = checkedRcpt ? checkedRcpt.value : 'none';
+                    if (receiptType === 'tax_invoice') {
+                        receiptBizNumber = (document.getElementById('checkoutReceiptBizNum')?.value || '').trim();
+                        receiptCompanyName = (document.getElementById('checkoutReceiptCompany')?.value || '').trim();
+                        receiptCeoName = (document.getElementById('checkoutReceiptCeo')?.value || '').trim();
+                        receiptEmail = (document.getElementById('checkoutReceiptEmail')?.value || '').trim();
+                        if (!receiptBizNumber || !receiptCompanyName || !receiptEmail) {
+                            throw new Error('세금계산서 발행을 위해 사업자등록번호, 상호/기관명, 수신 이메일을 모두 입력해 주세요.');
+                        }
+                    } else if (receiptType === 'cash_receipt') {
+                        const cashUsage = (document.getElementById('checkoutReceiptCashUsage')?.value || '소득공제').trim();
+                        const cashNum = (document.getElementById('checkoutReceiptCashNum')?.value || '').trim();
+                        if (!cashNum) {
+                            throw new Error('현금영수증 발급 번호(휴대폰번호 또는 사업자번호)를 입력해 주세요.');
+                        }
+                        receiptBizNumber = `[${cashUsage}] ${cashNum}`;
+                    }
+                }
 
                 const cart = getCheckoutItems();
                 if (cart.length === 0) {
@@ -840,6 +991,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 const totalPrice = Math.max(0, rawTotalPrice - usedPoints - couponDiscount);
+                const finalReceiptType = (totalPrice > 0) ? receiptType : 'none';
+                const finalReceiptStatus = (finalReceiptType !== 'none') ? 'pending' : 'none';
 
                 // DB에 기록할 품목 JSON (단가 포함)
                 const parsedItemsForDb = cart.map(x => ({ id: x.productId || null, name: x.name, qty: x.qty, price: x.price }));
@@ -859,6 +1012,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (!sameAsOrderer) {
                         meta += `||RECIP_NAME:${encodeURIComponent(recipientName)}`;
                         meta += `||RECIP_PHONE:${encodeURIComponent(recipientPhone)}`;
+                    }
+                    if (finalReceiptType !== 'none') {
+                        meta += `||RCPT_TYPE:${finalReceiptType}`;
+                        if (receiptBizNumber) meta += `||RCPT_NUM:${encodeURIComponent(receiptBizNumber)}`;
+                        if (receiptCompanyName) meta += `||RCPT_COMP:${encodeURIComponent(receiptCompanyName)}`;
+                        if (receiptCeoName) meta += `||RCPT_CEO:${encodeURIComponent(receiptCeoName)}`;
+                        if (receiptEmail) meta += `||RCPT_EMAIL:${encodeURIComponent(receiptEmail)}`;
+                        meta += `||RCPT_STATUS:${finalReceiptStatus}`;
                     }
                     if (orderMemo) meta += `||MEMO:${encodeURIComponent(orderMemo)}`;
                     if (usedPoints > 0) meta += `||USED_POINTS:${usedPoints}`;
@@ -890,7 +1051,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         used_points: usedPoints,
                         coupon_discount: couponDiscount,
                         coupon_name: couponName || null,
-                        customer_memo: orderMemo || null
+                        customer_memo: orderMemo || null,
+                        receipt_type: finalReceiptType,
+                        receipt_biz_number: finalReceiptType !== 'none' ? (receiptBizNumber || null) : null,
+                        receipt_company_name: finalReceiptType === 'tax_invoice' ? (receiptCompanyName || null) : null,
+                        receipt_ceo_name: finalReceiptType === 'tax_invoice' ? (receiptCeoName || null) : null,
+                        receipt_email: finalReceiptType === 'tax_invoice' ? (receiptEmail || null) : null,
+                        receipt_status: finalReceiptStatus
                     };
                     let res = await window.supabase.from('orders').insert([normalizedRow]).select();
                     if (res.error) {
@@ -1589,6 +1756,8 @@ window.openCheckoutModal = function(items) {
     if (summaryEl) summaryEl.innerText = summaryText;
 
     if (typeof window.resetCheckoutRecipientFields === 'function') window.resetCheckoutRecipientFields();
+    if (typeof window.resetCheckoutReceiptFields === 'function') window.resetCheckoutReceiptFields();
+    if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
     if (document.getElementById('checkoutMemo')) document.getElementById('checkoutMemo').value = '';
     if (checkoutMsg) {
         checkoutMsg.className = 'auth-message';
@@ -1606,20 +1775,8 @@ window.openCheckoutModal = function(items) {
         window.supabase.auth.getUser().then(({ data: { user } }) => {
             if (user) {
                 window.supabase.from('profiles').select('*').eq('id', user.id).single().then(({ data: profile }) => {
-                    if (profile) {
-                        if (document.getElementById('checkoutName')) document.getElementById('checkoutName').value = profile.full_name || '';
-                        if (document.getElementById('checkoutPhone')) document.getElementById('checkoutPhone').value = profile.phone || '';
-                        if (document.getElementById('checkoutEmail')) document.getElementById('checkoutEmail').value = user.email || '';
-                        if (document.getElementById('checkoutOrg')) document.getElementById('checkoutOrg').value = profile.organization || '';
-                        const rawAddress = profile.address || '';
-                        if (rawAddress.includes('||')) {
-                            const addrs = rawAddress.split('||');
-                            if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = addrs[0] || '';
-                            if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = addrs[1] || '';
-                        } else {
-                            if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = rawAddress;
-                            if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = '';
-                        }
+                    if (profile && typeof window.prefillCheckoutUserProfile === 'function') {
+                        window.prefillCheckoutUserProfile(user, profile);
                     }
                 });
             }
@@ -1657,8 +1814,9 @@ window.buyNowDirect = async function(item) {
     const summaryEl = document.getElementById('checkoutProductSummary');
     if (summaryEl) summaryEl.innerText = summaryText;
     
-    if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
     if (typeof window.resetCheckoutRecipientFields === 'function') window.resetCheckoutRecipientFields();
+    if (typeof window.resetCheckoutReceiptFields === 'function') window.resetCheckoutReceiptFields();
+    if (typeof resetPaymentMethod === 'function') resetPaymentMethod();
     if (document.getElementById('checkoutMemo')) document.getElementById('checkoutMemo').value = '';
     if (checkoutMsg) {
         checkoutMsg.className = 'auth-message';
@@ -1682,20 +1840,8 @@ window.buyNowDirect = async function(item) {
                     .eq('id', user.id)
                     .single();
                 
-                if (profile) {
-                    if (document.getElementById('checkoutName')) document.getElementById('checkoutName').value = profile.full_name || '';
-                    if (document.getElementById('checkoutPhone')) document.getElementById('checkoutPhone').value = profile.phone || '';
-                    if (document.getElementById('checkoutEmail')) document.getElementById('checkoutEmail').value = user.email || '';
-                    if (document.getElementById('checkoutOrg')) document.getElementById('checkoutOrg').value = profile.organization || '';
-                    const rawAddress = profile.address || '';
-                    if (rawAddress.includes('||')) {
-                        const addrs = rawAddress.split('||');
-                        if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = addrs[0] || '';
-                        if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = addrs[1] || '';
-                    } else {
-                        if (document.getElementById('checkoutAddress')) document.getElementById('checkoutAddress').value = rawAddress;
-                        if (document.getElementById('checkoutAddressDetail')) document.getElementById('checkoutAddressDetail').value = '';
-                    }
+                if (profile && typeof window.prefillCheckoutUserProfile === 'function') {
+                    window.prefillCheckoutUserProfile(user, profile);
                 }
             }
         } catch (err) {
