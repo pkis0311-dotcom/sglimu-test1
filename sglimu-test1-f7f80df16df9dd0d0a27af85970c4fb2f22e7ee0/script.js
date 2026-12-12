@@ -2204,4 +2204,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (typeof initDynamicBestProducts === 'function') {
         initDynamicBestProducts();
     }
+
+    // 모든 페이지 푸터에 약관 및 정책 링크 자동 삽입 (이용약관, 개인정보처리방침, 환불정책, 쿠키정책)
+    const footerContainer = document.querySelector('footer.footer .footer-container');
+    if (footerContainer && !footerContainer.querySelector('.footer-policy-links')) {
+        const policyNav = document.createElement('div');
+        policyNav.className = 'footer-policy-links';
+        policyNav.innerHTML = `
+            <a href="policies.html?tab=terms">이용약관</a>
+            <span class="policy-sep">|</span>
+            <a href="policies.html?tab=privacy" class="policy-privacy-strong">개인정보처리방침</a>
+            <span class="policy-sep">|</span>
+            <a href="policies.html?tab=refund">취소·교환·환불정책</a>
+            <span class="policy-sep">|</span>
+            <a href="policies.html?tab=cookie">쿠키정책</a>
+        `;
+        footerContainer.insertBefore(policyNav, footerContainer.firstChild);
+    }
 });

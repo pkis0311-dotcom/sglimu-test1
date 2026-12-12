@@ -292,6 +292,12 @@ function ensureAuthModalInDOM() {
                         <div class="auth-form-group" id="orgGroup"><label>소속기관 / 학교 / 도서관명</label><input type="text" id="signupOrg" class="auth-input" placeholder="예: 한국대학교 도서관"></div>
                         <div class="auth-form-group" id="bizGroup" style="display: none;"><label>사업자 등록번호</label><input type="text" id="signupBizNumber" class="auth-input" placeholder="000-00-00000"></div>
                         <div class="auth-form-group"><label>배송/방문용 주소</label><input type="text" id="signupAddress" class="auth-input" placeholder="전체 주소를 입력하세요"></div>
+                        <div class="auth-form-group" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:0.84rem; color:#334155;">
+                            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin:0; font-weight:600;">
+                                <input type="checkbox" id="signupAgreePolicy" required style="margin-top:3px; width:15px; height:15px; cursor:pointer;">
+                                <span>[필수] <a href="policies.html?tab=terms" target="_blank" style="color:#16a34a; text-decoration:underline;">이용약관</a> 및 <a href="policies.html?tab=privacy" target="_blank" style="color:#16a34a; text-decoration:underline;">개인정보처리방침</a>에 동의합니다.</span>
+                            </label>
+                        </div>
                         <button type="submit" class="auth-submit-btn">가입하기</button>
                     </form>
                     <div id="signupMsg" class="auth-message"></div>
@@ -306,6 +312,12 @@ function ensureAuthModalInDOM() {
                             <div class="auth-form-group"><label>소속기관 / 학교 / 도서관명 *</label><input type="text" id="completeOrg" class="auth-input" placeholder="예: 한국대학교 도서관" required></div>
                             <div class="auth-form-group" id="completeBizGroup" style="display: none;"><label>사업자 등록번호</label><input type="text" id="completeBizNumber" class="auth-input" placeholder="000-00-00000"></div>
                             <div class="auth-form-group"><label>배송/방문용 주소</label><input type="text" id="completeAddress" class="auth-input" placeholder="전체 주소를 입력하세요"></div>
+                        </div>
+                        <div class="auth-form-group" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:0.84rem; color:#334155; margin-top:10px;">
+                            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin:0; font-weight:600;">
+                                <input type="checkbox" id="completeAgreePolicy" required style="margin-top:3px; width:15px; height:15px; cursor:pointer;">
+                                <span>[필수] <a href="policies.html?tab=terms" target="_blank" style="color:#16a34a; text-decoration:underline;">이용약관</a> 및 <a href="policies.html?tab=privacy" target="_blank" style="color:#16a34a; text-decoration:underline;">개인정보처리방침</a>에 동의합니다.</span>
+                            </label>
                         </div>
                         <button type="submit" class="auth-submit-btn">정보 저장 및 시작하기</button>
                     </form>
@@ -555,6 +567,15 @@ if (signupForm) {
 
         if (signupMsg) signupMsg.className = 'auth-message';
 
+        const signupAgree = document.getElementById('signupAgreePolicy');
+        if (signupAgree && !signupAgree.checked) {
+            if (signupMsg) {
+                signupMsg.textContent = '이용약관 및 개인정보처리방침에 동의해 주세요.';
+                signupMsg.classList.add('error');
+            }
+            return;
+        }
+
         if (passwordConfirm && password !== passwordConfirm) {
             if (signupMsg) {
                 signupMsg.textContent = '비밀번호가 일치하지 않습니다.';
@@ -690,6 +711,15 @@ if (completeProfileForm) {
         if (completeMsg) {
             completeMsg.className = 'auth-message';
             completeMsg.textContent = '저장 중...';
+        }
+
+        const completeAgree = document.getElementById('completeAgreePolicy');
+        if (completeAgree && !completeAgree.checked) {
+            if (completeMsg) {
+                completeMsg.textContent = '이용약관 및 개인정보처리방침에 동의해 주세요.';
+                completeMsg.classList.add('error');
+            }
+            return;
         }
 
         const { data: { user } } = await supabase.auth.getUser();

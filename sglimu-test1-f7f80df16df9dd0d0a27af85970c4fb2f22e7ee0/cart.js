@@ -614,6 +614,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 <span id="checkoutTotalPrice" style="font-weight:800; font-size:1.5rem; color:var(--color-primary);">0원</span>
                             </div>
                         </div>
+                        <div class="auth-form-group" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:0.82rem; color:#334155;">
+                            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin:0; font-weight:600; line-height:1.45;">
+                                <input type="checkbox" id="checkoutAgreePolicy" checked style="margin-top:3px; width:15px; height:15px; cursor:pointer; flex-shrink:0;">
+                                <span>[필수] 주문 상품 정보, <a href="policies.html?tab=refund" target="_blank" style="color:#16a34a; text-decoration:underline;">취소·교환·환불정책</a> 및 <a href="policies.html?tab=privacy" target="_blank" style="color:#16a34a; text-decoration:underline;">개인정보처리방침</a>(결제·배송 제공)에 동의합니다.</span>
+                            </label>
+                        </div>
                         <button type="submit" class="auth-submit-btn" id="btnSubmitCheckout">결제 및 주문 완료하기</button>
                     </form>
                     <div id="checkoutMsg" class="auth-message"></div>
@@ -933,6 +939,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const cart = getCheckoutItems();
                 if (cart.length === 0) {
                     throw new Error('결제할 상품 정보가 없습니다.');
+                }
+                const checkoutAgree = document.getElementById('checkoutAgreePolicy');
+                if (checkoutAgree && !checkoutAgree.checked) {
+                    throw new Error('취소·환불정책 및 개인정보처리방침에 동의해 주세요.');
                 }
 
                 // 상품명 문자열 포맷팅
